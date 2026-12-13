@@ -4,7 +4,7 @@
 |---|---|
 | `backend/` | Rust API (Axum, SQLx) and PostgreSQL migrations |
 | `app/` | Expo (React Native + TypeScript) app for web, Android and iOS |
-| `deploy/` | Docker Compose (development and production), Caddy, backup job, database role setup |
+| `deploy/` | Docker Compose (development and production), Caddy, backup job, database role setup, Render image (`deploy/render/`, with `render.yaml`) |
 | `docs/` | Deployment, backup/restore, email setup, requirements checklist, translation checklist |
 | `.agents/plans/` | Implementation plan and database design |
 
@@ -101,4 +101,4 @@ There are three database roles:
 
 ## Production
 
-See `docs/deploy.md` (server, domain, first start, updates, mobile builds), `docs/backup-restore.md` and `docs/email.md`. `docs/requirements-checklist.md` maps the brief to what is built and tested.
+See `docs/deploy.md` (server, domain, first start, updates, mobile builds) or `docs/deploy-render.md` (Render and Supabase, free plans), `docs/backup-restore.md` and `docs/email.md`. `docs/requirements-checklist.md` maps the brief to what is built and tested.

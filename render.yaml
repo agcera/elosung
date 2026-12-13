@@ -1,0 +1,58 @@
+# Render Blueprint: one free web service (Caddy + API, deploy/render/). Database and files are on Supabase.
+# Setup and the values to enter: docs/deploy-render.md. Secrets are entered in the Render Dashboard.
+services:
+  - type: web
+    name: elosung
+    runtime: docker
+    plan: free
+    region: frankfurt
+    dockerfilePath: ./deploy/render/Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/v1/health
+    autoDeploy: false
+    envVars:
+      # Public address of the site, e.g. https://elosung.onrender.com or your own domain.
+      - key: EXPO_PUBLIC_API_URL
+        sync: false
+      - key: APP_BASE_URL
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
+      # Supabase session pooler (IPv4); app role for serving, schema owner for migrations.
+      - key: DATABASE_URL
+        sync: false
+      - key: MIGRATION_DATABASE_URL
+        sync: false
+      - key: RUN_MIGRATIONS
+        value: "true"
+      - key: COOKIE_SECURE
+        value: "true"
+      - key: TRUST_PROXY
+        value: "true"
+      - key: RUST_LOG
+        value: info
+      - key: SENTRY_DSN
+        sync: false
+      - key: SENTRY_ENVIRONMENT
+        value: production
+      - key: EMAIL_PROVIDER
+        value: mailjet
+      - key: EMAIL_FROM
+        sync: false
+      - key: EMAIL_FROM_NAME
+        value: E,Losung Ltd
+      - key: MAILJET_API_KEY
+        sync: false
+      - key: MAILJET_SECRET_KEY
+        sync: false
+      # Supabase Storage, S3 protocol: https://<project-ref>.storage.supabase.co/storage/v1/s3
+      - key: STORAGE_ENDPOINT
+        sync: false
+      - key: STORAGE_BUCKET
+        sync: false
+      - key: STORAGE_ACCESS_KEY_ID
+        sync: false
+      - key: STORAGE_SECRET_ACCESS_KEY
+        sync: false
+      - key: STORAGE_REGION
+        sync: false

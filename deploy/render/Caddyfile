@@ -1,0 +1,37 @@
+# Render: Render terminates HTTPS and forwards plain HTTP to $PORT. The API listens on localhost only.
+{
+	auto_https off
+	admin off
+}
+
+:{$PORT:10000} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+		Cross-Origin-Opener-Policy "same-origin"
+		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+		-Server
+	}
+
+	handle /api/* {
+		# Largest upload is a 10 MB attachment; the API checks each route's own limit.
+		request_body {
+			max_size 11MB
+		}
+		reverse_proxy 127.0.0.1:8080 {
+			# Render's edge passes a client-supplied X-Forwarded-For through; CF-Connecting-IP is set by the edge.
+			header_up X-Forwarded-For {http.request.header.CF-Connecting-IP}
+		}
+	}
+
+	handle {
+		root * /srv
+		try_files {path} /index.html
+		file_server
+	}
+}

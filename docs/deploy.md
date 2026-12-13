@@ -1,5 +1,7 @@
 # Deployment
 
+For Render and Supabase on free plans instead of your own server, see `docs/deploy-render.md`.
+
 The production stack runs on one Linux server with Docker: Caddy (HTTPS, web app, proxy to the API), the API, PostgreSQL and the backup job. Files: `deploy/docker-compose.prod.yml`, `deploy/Caddyfile`, `deploy/web/Dockerfile`, `backend/Dockerfile`, `deploy/backup/`.
 
 ## What the owner provides
