@@ -16,6 +16,8 @@
 
 ## Local development
 
+Run `make` to list the shortcuts in the root `Makefile` (`make up`, `make api`, `make web`, `make test`, `make e2e`, and more). They read settings from `backend/.env`. GNU make is built into macOS and Linux; on Windows install it (for example `winget install GnuWin32.Make`) or use Git Bash. The steps below are the same commands written out.
+
 1. Copy `.env.example` to `deploy/.env` and `backend/.env`, then set your own passwords.
 2. Start PostgreSQL, object storage (S3-compatible SeaweedFS, which creates the bucket and key from `STORAGE_*`) and the mail catcher. Every port is bound to 127.0.0.1:
 
