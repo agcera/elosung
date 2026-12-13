@@ -1,0 +1,35 @@
+{
+  "cookies": [
+    {
+      "name": "elosung_refresh",
+      "value": "ca1ba6929ea2b222605c834dd5e9cbcd84e12efb186a9f4aae2c26e751b6e156",
+      "domain": "localhost",
+      "path": "/api/v1/auth",
+      "expires": 1799738774.598296,
+      "httpOnly": true,
+      "secure": false,
+      "sameSite": "Strict"
+    },
+    {
+      "name": "elosung_csrf",
+      "value": "aa08d322f251e65449519046b75ce102d4183ea7f76354500da9837e08311004",
+      "domain": "localhost",
+      "path": "/",
+      "expires": 1799738774.598526,
+      "httpOnly": false,
+      "secure": false,
+      "sameSite": "Strict"
+    }
+  ],
+  "origins": [
+    {
+      "origin": "http://localhost:8081",
+      "localStorage": [
+        {
+          "name": "elosung.language",
+          "value": "en"
+        }
+      ]
+    }
+  ]
+}

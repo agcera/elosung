@@ -1,0 +1,30 @@
+name: elosung-dev
+
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: elosung_migrator
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: elosung
+      ELOSUNG_APP_PASSWORD: ${ELOSUNG_APP_PASSWORD:?set ELOSUNG_APP_PASSWORD in .env}
+      ELOSUNG_READONLY_PASSWORD: ${ELOSUNG_READONLY_PASSWORD:?set ELOSUNG_READONLY_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db/init-roles.sh:/docker-entrypoint-initdb.d/10-init-roles.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U elosung_migrator -d elosung"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  mailpit:
+    image: axllent/mailpit
+    ports:
+      - "127.0.0.1:8025:8025"
+      - "127.0.0.1:1025:1025"
+
+volumes:
+  pgdata:

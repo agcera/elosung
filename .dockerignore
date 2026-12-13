@@ -1,0 +1,13 @@
+**/.env
+**/*.env
+.git
+.agents
+.claude
+.playwright-mcp
+backend/target
+app/node_modules
+app/dist
+app/.expo
+app/ios
+app/android
+**/.DS_Store

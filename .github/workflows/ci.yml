@@ -1,0 +1,157 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+    env:
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy, llvm-tools-preview
+      - uses: taiki-e/install-action@cargo-llvm-cov
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: backend
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets -- -D warnings
+      - name: Tests with coverage
+        run: |
+          cargo llvm-cov --lcov --output-path lcov.info
+          cargo llvm-cov report --summary-only | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: backend-coverage
+          path: backend/lcov.info
+
+  app:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: app/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: app/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec tsc --noEmit
+      - run: pnpm exec expo lint
+      - run: pnpm test:coverage
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app-coverage
+          path: app/coverage/lcov.info
+      - run: pnpm exec expo export --platform web --output-dir dist
+
+  e2e:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+    env:
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
+      MIGRATION_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
+      RUN_MIGRATIONS: "true"
+      BIND_ADDR: 127.0.0.1:8080
+      APP_BASE_URL: http://localhost:8081
+      CORS_ORIGINS: http://localhost:8081
+      COOKIE_SECURE: "false"
+      EMAIL_PROVIDER: smtp
+      SMTP_HOST: 127.0.0.1
+      SMTP_PORT: "1025"
+      SMTP_TLS: none
+      EMAIL_FROM: no-reply@example.com
+      EXPO_PUBLIC_API_URL: http://localhost:8080
+      # Throwaway account in the job's own empty database.
+      E2E_ADMIN_EMAIL: admin@example.test
+      E2E_ADMIN_PASSWORD: ci-only-river-stone-2026
+      E2E_MAIL_LOG: ${{ github.workspace }}/app/e2e-mail.log
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: backend
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: app/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: app/pnpm-lock.yaml
+      - name: Install app and browser
+        working-directory: app
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm exec playwright install --with-deps chromium
+      - name: Start mail sink, API and web app
+        run: |
+          touch "$E2E_MAIL_LOG"
+          nohup node app/e2e/smtp-sink.mjs "$E2E_MAIL_LOG" > /dev/null 2>&1 &
+          (cd backend && cargo build)
+          nohup backend/target/debug/elosung-api > api.log 2>&1 &
+          (cd app && nohup pnpm exec expo start --web --port 8081 > ../web.log 2>&1 &)
+          for i in $(seq 120); do curl -sf http://127.0.0.1:8080/api/v1/health > /dev/null && break; sleep 1; done
+          curl -sf http://127.0.0.1:8080/api/v1/health
+      - name: Create and activate the admin
+        run: |
+          link=$(backend/target/debug/elosung-api bootstrap-admin "$E2E_ADMIN_EMAIL" "CI Admin" | grep -o 'token=[A-Za-z0-9_-]*')
+          curl -sf -X POST http://127.0.0.1:8080/api/v1/auth/activate -H 'Content-Type: application/json' \
+            -d "{\"token\":\"${link#token=}\",\"password\":\"$E2E_ADMIN_PASSWORD\"}"
+          # The signed-out catalogue and quote tests need one product on the public site.
+          api=http://127.0.0.1:8080/api/v1
+          token=$(curl -sf -X POST $api/auth/login -H 'Content-Type: application/json' \
+            -d "{\"identifier\":\"$E2E_ADMIN_EMAIL\",\"password\":\"$E2E_ADMIN_PASSWORD\",\"client\":\"mobile\"}" | jq -r .access_token)
+          cat=$(curl -sf -X POST $api/categories -H "Authorization: Bearer $token" -H 'Content-Type: application/json' \
+            -d '{"name_en":"Electrical","name_rw":"Amashanyarazi"}' | jq -r .id)
+          curl -sf -X POST $api/products -H "Authorization: Bearer $token" -H 'Content-Type: application/json' \
+            -d "{\"category_id\":\"$cat\",\"sku\":\"SOCK-1\",\"name_en\":\"Socket\",\"name_rw\":\"Soketi\",\"unit\":\"pc\",\"price\":\"3000\"}" > /dev/null
+      - name: Wait for the web bundle
+        run: |
+          for i in $(seq 180); do curl -sf http://localhost:8081/ > index.html && break; sleep 1; done
+          bundle=$(grep -o 'src="/[^"]*\.bundle[^"]*"' index.html | head -1 | sed 's/^src="//; s/"$//')
+          curl -sf --max-time 600 "http://localhost:8081${bundle}" > /dev/null
+      - name: End-to-end tests
+        working-directory: app
+        run: pnpm exec playwright test
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-report
+          path: |
+            app/test-results
+            api.log
+            web.log

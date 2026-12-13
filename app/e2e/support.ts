@@ -1,0 +1,68 @@
+/// <reference types="node" />
+import { expect, type APIRequestContext, type Browser, type Page, type TestInfo } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+
+export const env = {
+  email: process.env.E2E_ADMIN_EMAIL,
+  password: process.env.E2E_ADMIN_PASSWORD,
+  mailLog: process.env.E2E_MAIL_LOG,
+  apiUrl: (process.env.E2E_API_URL ?? 'http://localhost:8080').replace(/\/$/, '') + '/api/v1',
+};
+
+/** A page with the project's device settings; one per person in a flow. */
+export async function newPage(browser: Browser, info: TestInfo): Promise<Page> {
+  const { viewport, userAgent, deviceScaleFactor, isMobile, hasTouch, baseURL } = info.project.use;
+  return browser.newPage({ viewport, userAgent, deviceScaleFactor, isMobile, hasTouch, baseURL });
+}
+
+export async function signIn(page: Page, identifier: string, password: string) {
+  await page.goto('/sign-in');
+  await page.getByLabel('Email or username').fill(identifier);
+  await page.getByLabel('Password').fill(password);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
+}
+
+/** The newest activation or reset link mailed to `to`, read from the SMTP sink's log. */
+export async function mailedLink(to: string): Promise<string> {
+  for (let i = 0; i < 40; i++) {
+    const messages = readFileSync(env.mailLog!, 'utf8').split('\n=====\n');
+    const mine = messages.filter((m) => new RegExp(`^To: .*${to.replace(/[.+]/g, '\\$&')}`, 'm').test(m));
+    const body = mine.at(-1)?.replace(/=\r?\n/g, '').replace(/=3D/g, '=');
+    const link = body?.match(/https?:\/\/\S+?(\/(activate|reset-password)\?token=[A-Za-z0-9_-]+)/);
+    if (link) return link[1];
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  throw new Error(`no link mailed to ${to}`);
+}
+
+export async function activate(page: Page, to: string, password: string) {
+  await page.goto(await mailedLink(to));
+  await page.getByLabel('New password').fill(password);
+  await page.getByLabel('Confirm password').fill(password);
+  await page.getByRole('button', { name: 'Set password' }).click();
+  await expect(page.getByText('Your password is set. You can sign in now.')).toBeVisible();
+}
+
+/** Opens a pick field and chooses the row with this text. */
+export async function pick(page: Page, field: string, row: string | RegExp) {
+  await page.getByRole('button', { name: field, exact: true }).click();
+  await page.getByText(row).first().click();
+}
+
+export async function choose(page: Page, group: string, option: string) {
+  await page.getByRole('radiogroup', { name: group }).getByRole('radio', { name: option }).click();
+}
+
+/** Admin API session for arranging data the flow starts from. */
+export async function adminApi(request: APIRequestContext) {
+  const res = await request.post(`${env.apiUrl}/auth/login`, { data: { identifier: env.email, password: env.password, client: 'mobile' } });
+  expect(res.ok(), await res.text()).toBeTruthy();
+  const token = (await res.json()).access_token as string;
+  const call = async (method: 'GET' | 'POST', path: string, data?: unknown) => {
+    const r = await request.fetch(`${env.apiUrl}${path}`, { method, data, headers: { Authorization: `Bearer ${token}` } });
+    expect(r.ok(), `${method} ${path}: ${await r.text()}`).toBeTruthy();
+    return r.json();
+  };
+  return { get: (path: string) => call('GET', path), post: (path: string, data: unknown) => call('POST', path, data) };
+}
