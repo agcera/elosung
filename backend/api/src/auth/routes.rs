@@ -170,10 +170,9 @@ async fn login(
 
     // The account-wide cap skips addresses this account has signed in from, so a stranger can
     // block new places but never the owner's usual connection.
-    let known = match &row {
-        Some((user_id, _)) => signed_in_from(&state.db, *user_id, &ip).await?,
-        None => false,
-    };
+    // Unknown accounts run the same query (nil id) so timing does not reveal which exist.
+    let lookup_id = row.as_ref().map_or(Uuid::nil(), |(id, _)| *id);
+    let known = signed_in_from(&state.db, lookup_id, &ip).await? && row.is_some();
     let counted = !known;
     if counted && !limits.login_account.check(&account_key) {
         limits.login_account.refund(&account_key);
