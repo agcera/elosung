@@ -2,13 +2,13 @@ import { useRouter } from 'expo-router';
 import { useState } from 'react';
 
 import { qs } from '../../../src/api/client';
-import { useApi, useList } from '../../../src/api/hooks';
+import { useApi, useList, useSearchTerm } from '../../../src/api/hooks';
 import type { Category, Product } from '../../../src/api/types';
 import { useUser } from '../../../src/auth/AuthProvider';
-import { money, qty } from '../../../src/format';
+import { moneyShort, qtyShort } from '../../../src/format';
 import { fill, useI18n } from '../../../src/i18n';
-import { Badge, Check, ListBody, Pager, Row, Segmented, Toolbar } from '../../../src/ui/data';
-import { localName, StoreSelect } from '../../../src/ui/form';
+import { Badge, Check, ListBody, Pager, Row, Toolbar } from '../../../src/ui/data';
+import { localName, SelectField, StoreSelect } from '../../../src/ui/form';
 import { Button, Field, Screen } from '../../../src/ui/kit';
 
 export default function ProductsScreen() {
@@ -17,6 +17,7 @@ export default function ProductsScreen() {
   const router = useRouter();
   const admin = user.role === 'ADMIN';
   const [q, setQ] = useState('');
+  const search = useSearchTerm(q);
   const [category, setCategory] = useState('');
   const [store, setStore] = useState('');
   const [low, setLow] = useState(false);
@@ -24,7 +25,7 @@ export default function ProductsScreen() {
   const [page, setPage] = useState(1);
   const categories = useApi<Category[]>('/categories');
   const list = useList<Product>(
-    `/products${qs({ q: q.trim(), category_id: category, store_id: store, low_stock: low || undefined, include_inactive: inactive || undefined, page, per_page: 25 })}`,
+    `/products${qs({ q: search, category_id: category, store_id: store, low_stock: low || undefined, include_inactive: inactive || undefined, page, per_page: 25 })}`,
   );
   const reset = <T,>(fn: (v: T) => void) => (v: T) => {
     fn(v);
@@ -38,7 +39,7 @@ export default function ProductsScreen() {
     >
       <Field label={t.common.search} value={q} onChangeText={reset(setQ)} autoCorrect={false} />
       {categories.data?.length ? (
-        <Segmented
+        <SelectField
           label={t.products.category}
           value={category}
           options={[{ value: '', label: t.common.all }, ...categories.data.filter((c) => c.is_active).map((c) => ({ value: c.id, label: localName(lang, c) }))]}
@@ -59,8 +60,8 @@ export default function ProductsScreen() {
             key={p.id}
             title={localName(lang, p)}
             subtitle={[p.sku, p.brand].filter(Boolean).join(' · ')}
-            value={p.current_price ? money(p.current_price) : t.products.noPrice}
-            detail={fill(t.products.inStock, { qty: `${qty(p.quantity)} ${p.unit}` })}
+            value={p.current_price ? moneyShort(p.current_price) : t.products.noPrice}
+            detail={fill(t.products.inStock, { qty: `${qtyShort(p.quantity)} ${p.unit}` })}
             badge={!p.is_active ? <Badge label={t.common.inactive} /> : p.low_stock ? <Badge label={t.status.LOW} tone="warning" /> : null}
             onPress={() => router.push(`/products/${p.id}`)}
           />

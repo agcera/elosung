@@ -78,7 +78,10 @@ export type Batch = {
   landed_unit_cost: Dec;
 };
 
-export type Purchase = PurchaseSummary & { items: Batch[] };
+/** Why the server would refuse a reversal right now. */
+export type ReversalBlock = 'stock_used' | null;
+
+export type Purchase = PurchaseSummary & { items: Batch[]; reversal_block: ReversalBlock };
 
 export type TransferSummary = {
   id: string;
@@ -98,6 +101,7 @@ export type TransferSummary = {
 
 export type Transfer = TransferSummary & {
   items: { batch_id: string; batch_no: string; product_id: string; product_name_en: string; product_name_rw: string; sku: string; qty: Dec }[];
+  reversal_block: ReversalBlock;
 };
 
 export type StockRow = {

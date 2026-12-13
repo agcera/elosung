@@ -2,8 +2,9 @@ import { useRouter } from 'expo-router';
 import { useState } from 'react';
 
 import { qs } from '../../../src/api/client';
-import { useList } from '../../../src/api/hooks';
+import { useList, useSearchTerm } from '../../../src/api/hooks';
 import type { Customer } from '../../../src/api/types';
+import { useUser } from '../../../src/auth/AuthProvider';
 import { useI18n } from '../../../src/i18n';
 import { Badge, Check, ListBody, Pager, Row } from '../../../src/ui/data';
 import { Button, Field, Screen } from '../../../src/ui/kit';
@@ -11,12 +12,17 @@ import { Button, Field, Screen } from '../../../src/ui/kit';
 export default function CustomersScreen() {
   const { t } = useI18n();
   const router = useRouter();
+  const user = useUser();
   const [q, setQ] = useState('');
+  const search = useSearchTerm(q);
   const [inactive, setInactive] = useState(false);
   const [page, setPage] = useState(1);
-  const list = useList<Customer>(`/customers${qs({ q: q.trim(), include_inactive: inactive || undefined, page, per_page: 25 })}`);
+  const list = useList<Customer>(`/customers${qs({ q: search, include_inactive: inactive || undefined, page, per_page: 25 })}`);
   return (
-    <Screen title={t.customers.title} actions={<Button label={t.customers.new} onPress={() => router.push('/customers/new')} />}>
+    <Screen
+      title={t.customers.title}
+      actions={user.role === 'MARKETER' ? undefined : <Button label={t.customers.new} onPress={() => router.push('/customers/new')} />}
+    >
       <Field
         label={t.common.search}
         value={q}

@@ -4,6 +4,8 @@ import type { ReactNode } from 'react';
 
 import { I18nProvider } from '../i18n';
 import { Pager, ReasonDialog, Segmented } from '../ui/data';
+import { Field } from '../ui/kit';
+import { PasswordFields } from '../ui/PasswordFields';
 
 const wrap = async (ui: ReactNode) => render(<I18nProvider>{ui}</I18nProvider>);
 
@@ -52,5 +54,23 @@ describe('ReasonDialog', () => {
     await fireEvent.changeText(screen.getByLabelText('Reason'), '  Typo  ');
     await fireEvent.press(screen.getByRole('button', { name: 'Void it' }));
     expect(onConfirm).toHaveBeenCalledWith('Typo');
+  });
+});
+
+describe('password fields', () => {
+  it('masks the value until the eye button is pressed', async () => {
+    await wrap(<Field label="Password" value="secret-value" password />);
+    expect(screen.getByLabelText('Password').props.secureTextEntry).toBe(true);
+    await fireEvent.press(screen.getByRole('button', { name: 'Show password' }));
+    expect(screen.getByLabelText('Password').props.secureTextEntry).toBe(false);
+    await fireEvent.press(screen.getByRole('button', { name: 'Hide password' }));
+    expect(screen.getByLabelText('Password').props.secureTextEntry).toBe(true);
+  });
+
+  it('reveals the new password and its confirmation together', async () => {
+    await wrap(<PasswordFields value="a" onChange={jest.fn()} confirm="a" onConfirm={jest.fn()} />);
+    await fireEvent.press(screen.getAllByRole('button', { name: 'Show password' })[0]);
+    expect(screen.getByLabelText('New password').props.secureTextEntry).toBe(false);
+    expect(screen.getByLabelText('Confirm password').props.secureTextEntry).toBe(false);
   });
 });

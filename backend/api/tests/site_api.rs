@@ -18,17 +18,12 @@ fn id(v: &Value) -> String {
     v["id"].as_str().unwrap().to_string()
 }
 
-const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR";
+const PNG_HEADER: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR";
 
 async fn setup(pool: PgPool) -> Fx {
     let a = app(pool);
     let admin = admin_token(&a).await;
-    a.post(
-        "/stores",
-        &admin,
-        json!({ "code": "MAIN", "name": "Main", "location": "Kigali", "store_type": "MAIN" }),
-    )
-    .await;
+    main_store(&a).await;
     let cat = a
         .post(
             "/categories",
@@ -152,13 +147,17 @@ async fn product_images_are_checked_stored_and_served_publicly(pool: PgPool) {
             &path,
             &fx.admin,
             "image/png",
-            [PNG, &vec![0u8; 2 * 1024 * 1024]].concat(),
+            [PNG_HEADER, &vec![0u8; 5 * 1024 * 1024]].concat(),
         )
         .await;
     assert_ne!(big.status, StatusCode::OK);
+    let broken =
+        fx.a.send_bytes("PUT", &path, &fx.admin, "image/png", PNG_HEADER.to_vec())
+            .await;
+    assert_eq!(broken.body["error"]["code"], "invalid_image");
 
     let ok =
-        fx.a.send_bytes("PUT", &path, &fx.admin, "image/png", PNG.to_vec())
+        fx.a.send_bytes("PUT", &path, &fx.admin, "image/png", png(3200, 800, 90))
             .await;
     assert_eq!(ok.status, StatusCode::OK, "{:?}", ok.body);
     let key = ok.body["image_key"].as_str().unwrap().to_string();
@@ -176,12 +175,17 @@ async fn product_images_are_checked_stored_and_served_publicly(pool: PgPool) {
         .unwrap();
     let (status, ctype, bytes) = fx.a.raw_unauthenticated(req).await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(ctype, "image/png");
-    assert_eq!(bytes, PNG);
+    assert_eq!(ctype, "image/webp");
+    let shown = image::load_from_memory_with_format(&bytes, image::ImageFormat::WebP).unwrap();
+    assert_eq!(
+        (shown.width(), shown.height()),
+        (1600, 400),
+        "shrunk to the longest side"
+    );
 
     let marketer = staff_token(&fx.a, &fx.admin, "MARKETER", "m@example.test", None).await;
     let denied =
-        fx.a.send_bytes("PUT", &path, &marketer, "image/png", PNG.to_vec())
+        fx.a.send_bytes("PUT", &path, &marketer, "image/png", png(8, 8, 1))
             .await;
     assert_eq!(denied.status, StatusCode::FORBIDDEN);
 
@@ -256,6 +260,13 @@ async fn quote_requests_are_stored_emailed_and_handled(pool: PgPool) {
     let mail = fx.a.emails_to("info@example.com").await;
     assert_eq!(mail.len(), 1);
     assert!(mail[0].text.contains("Socket × 12"), "{}", mail[0].text);
+    assert!(
+        mail[0]
+            .text
+            .contains("https://app.example.test/quote-requests"),
+        "{}",
+        mail[0].text
+    );
 
     let stores = fx.a.get("/stores", &fx.admin).await;
     let main = stores.body[0]["id"].as_str().unwrap().parse().unwrap();

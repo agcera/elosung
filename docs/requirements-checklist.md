@@ -89,7 +89,7 @@ Test files are under `backend/api/tests/`; "db" = `db_rules.rs`, "auth" = `auth_
 | Admin, manager, marketer and customer screens | Done | `app/app/(app)/`; phases 7b and 7c in the plan |
 | Audit log screen and API | Done | `GET /audit`, `/audit/tables` (admin); `app/app/(app)/audit.tsx`; `reports_api.rs::audit_log_is_listed_for_admin_only`; e2e. Sign-in session rows are hidden unless that table is picked |
 | Settings (quote validity etc.) | Done | Admin "Business settings" (`GET/PUT /settings`): default proforma validity, company contact details, about text, website prices on/off; `site_api.rs::admin_edits_settings_and_proformas_use_the_default_validity` |
-| Product images (`image_url?` in the brief) | Done | One picture per product, stored in PostgreSQL (backed up with it), JPEG/PNG/WebP up to 2 MB; `site_api.rs::product_images_are_checked_stored_and_served_publicly` |
+| Product images (`image_url?` in the brief) | Done | One picture per product, stored in object storage, JPEG/PNG/WebP up to 5 MB; `site_api.rs::product_images_are_checked_stored_and_served_publicly` |
 | Transfer correction | Done | Admin-only full reversal with reason, refused if the destination no longer holds the stock; `stock_api.rs::reversing_a_transfer_moves_stock_back_unless_it_was_used` |
 | Public website (owner request 2026-12-13) | Done, placeholder text | Homepage (`/`), product catalogue with search, category, sort and pages (`/catalogue`), quote request form (`/quote`); quote requests screen for admins and marketers; `site_api.rs` tests and e2e. Company text is placeholder until the owner supplies it (editable in Business settings) |
 | English and Kinyarwanda, runtime switch, saved preference | Done | auth `language_preference_is_saved`; `app/src/i18n/` |

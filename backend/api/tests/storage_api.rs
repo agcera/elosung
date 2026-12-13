@@ -8,13 +8,13 @@ use axum::{
     http::{HeaderMap, Request, StatusCode, header},
 };
 use bytes::Bytes;
-use fixture::{PNG, scenario};
+use fixture::scenario;
 use http_body_util::BodyExt;
 use object_store::{ObjectStoreExt, path::Path};
 use sqlx::PgPool;
 use tower::ServiceExt;
 
-use crate::common::App;
+use crate::common::{App, is_webp, png};
 
 async fn get_with_headers(a: &App, path: &str, token: &str) -> (StatusCode, HeaderMap, Vec<u8>) {
     let req = Request::builder()
@@ -209,10 +209,9 @@ async fn product_images_live_in_storage_and_old_copies_are_removed(pool: PgPool)
             .fetch_one(&s.a.state.db)
             .await
             .unwrap();
-    assert_eq!(stored(&s.a, &old_key).await.as_deref(), Some(PNG));
+    assert!(stored(&s.a, &old_key).await.as_deref().is_some_and(is_webp));
 
-    let mut other = PNG.to_vec();
-    other.extend_from_slice(b"second");
+    let other = png(8, 8, 10);
     let put =
         s.a.send_bytes(
             "PUT",
@@ -231,5 +230,5 @@ async fn product_images_live_in_storage_and_old_copies_are_removed(pool: PgPool)
         s.a.raw(&format!("/public/products/{}/image", s.product), &s.cust)
             .await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(body, other);
+    assert!(is_webp(&body));
 }

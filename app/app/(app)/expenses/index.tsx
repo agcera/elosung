@@ -5,11 +5,11 @@ import { qs } from '../../../src/api/client';
 import { useAction, useApi } from '../../../src/api/hooks';
 import type { Expense, ExpenseCategory, ExpensePage } from '../../../src/api/types';
 import { useUser } from '../../../src/auth/AuthProvider';
-import { date, money } from '../../../src/format';
+import { date, moneyShort } from '../../../src/format';
 import { fill, useI18n } from '../../../src/i18n';
 import { Attachments, canSeeAttachments } from '../../../src/ui/Attachments';
-import { Badge, KV, ListBody, Pager, ReasonDialog, Row, Section, Segmented, Sheet, statusTone, Toolbar } from '../../../src/ui/data';
-import { DateField, isDate, localName, monthStart, StoreSelect, today } from '../../../src/ui/form';
+import { Badge, KV, ListBody, Pager, ReasonDialog, Row, Section, Sheet, statusTone, Toolbar } from '../../../src/ui/data';
+import { DateRange, localName, monthStart, rangeOk, SelectField, StoreSelect, today } from '../../../src/ui/form';
 import { Button, Screen } from '../../../src/ui/kit';
 
 export default function ExpensesScreen() {
@@ -26,7 +26,7 @@ export default function ExpensesScreen() {
   const [files, setFiles] = useState<Expense | null>(null);
   const categories = useApi<ExpenseCategory[]>('/expense-categories');
   const list = useApi<ExpensePage>(
-    isDate(from) && isDate(to) ? `/expenses${qs({ from, to, store_id: store, category_id: category, page, per_page: 25 })}` : null,
+    rangeOk(from, to) ? `/expenses${qs({ from, to, store_id: store, category_id: category, page, per_page: 25 })}` : null,
   );
   const voidIt = useAction<{ reason: string }>('POST', `/expenses/${voiding?.id}/void`);
   const change = <T,>(fn: (v: T) => void) => (v: T) => {
@@ -37,18 +37,17 @@ export default function ExpensesScreen() {
   return (
     <Screen title={t.expenses.title} actions={<Button label={t.expenses.new} onPress={() => router.push('/expenses/new')} />}>
       <Section>
-        <DateField label={t.common.from} value={from} onChange={change(setFrom)} />
-        <DateField label={t.common.to} value={to} onChange={change(setTo)} />
+        <DateRange from={from} to={to} onFrom={change(setFrom)} onTo={change(setTo)} />
         {admin ? <StoreSelect allowAll value={store} onChange={change(setStore)} /> : null}
         {categories.data?.length ? (
-          <Segmented
+          <SelectField
             label={t.expenses.category}
             value={category}
             options={[{ value: '', label: t.common.all }, ...categories.data.map((c) => ({ value: c.id, label: localName(lang, c) }))]}
             onChange={change(setCategory)}
           />
         ) : null}
-        {list.data ? <KV label={t.common.total} value={money(list.data.posted_total)} strong /> : null}
+        {list.data ? <KV label={t.common.total} value={moneyShort(list.data.posted_total)} strong /> : null}
       </Section>
       <ListBody
         query={list}
@@ -58,7 +57,7 @@ export default function ExpensesScreen() {
             key={e.id}
             title={`${e.number} · ${lang === 'rw' ? e.category_rw : e.category_en}`}
             subtitle={[date(e.expense_date), e.store_name, e.description, fill(t.expenses.recordedBy, { name: e.recorded_by_name }), e.void_reason].filter(Boolean).join(' · ')}
-            value={money(e.amount)}
+            value={moneyShort(e.amount)}
             badge={
               <Toolbar>
                 {canSeeAttachments(user, [e.store_id]) ? (

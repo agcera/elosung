@@ -54,7 +54,9 @@ fn created(res: &Res) -> Value {
     res.body.clone()
 }
 
-pub const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR";
+pub fn png_image() -> Vec<u8> {
+    png(8, 8, 200)
+}
 
 pub async fn scenario(pool: PgPool) -> Scenario {
     let a = app(pool);
@@ -63,16 +65,11 @@ pub async fn scenario(pool: PgPool) -> Scenario {
         let (a, t) = (&a, token.to_string());
         async move { created(&a.post(path, &t, body).await) }
     };
-    let main = post(
-        "/stores",
-        &admin,
-        json!({ "code": "MAIN", "name": "Main", "location": "Kigali", "store_type": "MAIN" }),
-    )
-    .await;
+    let main = created(&main_store(&a).await);
     let branch = post(
         "/stores",
         &admin,
-        json!({ "code": "BR1", "name": "Musanze", "location": "Musanze", "store_type": "BRANCH" }),
+        json!({ "code": "BR1", "name": "Musanze", "location": "Musanze" }),
     )
     .await;
     let (main, branch) = (id(&main), id(&branch));
@@ -95,7 +92,7 @@ pub async fn scenario(pool: PgPool) -> Scenario {
             &format!("/products/{product}/image"),
             &admin,
             "image/png",
-            PNG.to_vec(),
+            png_image(),
         )
         .await;
     assert_eq!(img.status, StatusCode::OK, "{:?}", img.body);

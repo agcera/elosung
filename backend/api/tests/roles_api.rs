@@ -8,7 +8,7 @@ mod fixture;
 use std::collections::BTreeSet;
 
 use axum::http::StatusCode;
-use fixture::{PNG, Scenario, scenario};
+use fixture::{Scenario, png_image, scenario};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
@@ -74,7 +74,7 @@ fn cases(s: &Scenario) -> Vec<Case> {
         c(
             "POST",
             "/stores",
-            Some(json!({ "code": "BR9", "name": "X", "location": "X", "store_type": "BRANCH" })),
+            Some(json!({ "code": "BR9", "name": "X", "location": "X" })),
             "A",
         ),
         c(
@@ -330,6 +330,7 @@ fn cases(s: &Scenario) -> Vec<Case> {
             "A",
         ),
         c("GET", "/dashboard", none(), "AMKC"),
+        c("GET", "/nav-counts", none(), "AMKC"),
         c("GET", "/reports/sales", none(), "AM"),
         c("GET", "/reports/expenses", none(), "AM"),
         c("GET", "/reports/payments", none(), "AM"),
@@ -438,6 +439,7 @@ fn cases(s: &Scenario) -> Vec<Case> {
         c("POST", "/auth/refresh", none(), "-"),
         c("POST", "/auth/logout", none(), "-"),
         c("POST", "/auth/activate", none(), "-"),
+        c("POST", "/auth/link-account", none(), "-"),
         c("POST", "/auth/password-reset/request", none(), "-"),
         c("POST", "/auth/password-reset/confirm", none(), "-"),
     ]
@@ -450,7 +452,7 @@ async fn send(s: &Scenario, case: &Case, token: Option<&str>) -> StatusCode {
     {
         return s
             .a
-            .send_bytes("PUT", &case.path, t, "image/png", PNG.to_vec())
+            .send_bytes("PUT", &case.path, t, "image/png", png_image())
             .await
             .status;
     }
@@ -463,6 +465,44 @@ async fn send(s: &Scenario, case: &Case, token: Option<&str>) -> StatusCode {
     )
     .await
     .status
+}
+
+#[sqlx::test(migrator = "elosung_api::MIGRATOR")]
+async fn nav_counts_show_only_what_each_role_must_act_on(pool: PgPool) {
+    let s = scenario(pool).await;
+    let db = &s.a.state.db;
+    let count = |sql: &'static str| async move {
+        sqlx::query_scalar::<_, i64>(sql)
+            .fetch_one(db)
+            .await
+            .unwrap()
+    };
+    let drafts = count("SELECT count(*) FROM sales WHERE status = 'DRAFT'").await;
+    let pending = count("SELECT count(*) FROM discount_requests WHERE status = 'PENDING'").await;
+    let quotes = count("SELECT count(*) FROM quote_requests WHERE status = 'NEW'").await;
+    let expect = |n: i64| if n > 0 { json!(n) } else { Value::Null };
+
+    let admin = s.a.get("/nav-counts", &s.admin).await;
+    assert_eq!(admin.status, StatusCode::OK);
+    assert_eq!(admin.body["sales"], expect(drafts));
+    assert_eq!(admin.body["discounts"], expect(pending));
+    assert_eq!(admin.body["quote-requests"], expect(quotes));
+    assert!(
+        admin
+            .body
+            .as_object()
+            .unwrap()
+            .values()
+            .all(|v| v.as_i64().unwrap() > 0)
+    );
+
+    let mkt = s.a.get("/nav-counts", &s.mkt).await.body;
+    let keys: Vec<_> = mkt.as_object().unwrap().keys().cloned().collect();
+    assert!(keys.iter().all(|k| k == "quote-requests"), "{keys:?}");
+    let mgr = s.a.get("/nav-counts", &s.mgr).await.body;
+    assert!(mgr.get("discounts").is_none() && mgr.get("quote-requests").is_none());
+    let cust = s.a.get("/nav-counts", &s.cust).await.body;
+    assert!(cust.as_object().unwrap().keys().all(|k| k == "invoices"));
 }
 
 #[sqlx::test(migrator = "elosung_api::MIGRATOR")]

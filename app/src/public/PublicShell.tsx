@@ -8,7 +8,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useApi } from '../api/hooks';
 import type { PublicProduct, PublicSite } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
-import { money } from '../format';
+import { moneyShort } from '../format';
 import { useI18n, type Language } from '../i18n';
 import { color, radius, space, type } from '../theme';
 import { Badge } from '../ui/data';
@@ -246,7 +246,7 @@ function ProductCard({ product: p, showPrice }: { product: PublicProduct; showPr
         <Badge label={p.in_stock ? t.site.inStock : t.site.outOfStock} tone={p.in_stock ? 'success' : 'neutral'} />
         {showPrice && p.price ? (
           <Text style={[type.label, { color: color.ink }]}>
-            {money(p.price)} / {p.unit}
+            {moneyShort(p.price)} / {p.unit}
           </Text>
         ) : null}
       </View>

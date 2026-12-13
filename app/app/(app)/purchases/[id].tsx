@@ -8,7 +8,7 @@ import type { Purchase } from '../../../src/api/types';
 import { date, dateTime, money, qty } from '../../../src/format';
 import { useI18n } from '../../../src/i18n';
 import { color } from '../../../src/theme';
-import { ActionError, Badge, ErrorRetry, KV, ReasonDialog, Row, Section, statusTone, Toolbar } from '../../../src/ui/data';
+import { ActionError, Badge, ErrorRetry, KV, ReasonDialog, ReverseButton, Row, Section, statusTone, Toolbar } from '../../../src/ui/data';
 import { localName } from '../../../src/ui/form';
 import { Button, Screen } from '../../../src/ui/kit';
 import { Attachments } from '../../../src/ui/Attachments';
@@ -70,7 +70,9 @@ export default function PurchaseScreen() {
       <ActionError error={fileErr} />
       <Toolbar>
         <Button variant="secondary" label={t.purchases.labels} busy={downloading} onPress={labels} />
-        {p.status === 'POSTED' ? <Button variant="danger" label={t.purchases.reverse} onPress={() => setReversing(true)} /> : null}
+        {p.status === 'POSTED' ? (
+          <ReverseButton label={t.purchases.reverse} blocked={p.reversal_block ? t.purchases.reverseBlocked : null} onPress={() => setReversing(true)} />
+        ) : null}
       </Toolbar>
       <ReasonDialog
         visible={reversing}

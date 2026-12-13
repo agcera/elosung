@@ -2,11 +2,12 @@ import { useState } from 'react';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 
 import { qs } from '../api/client';
-import { useApi } from '../api/hooks';
+import { useApi, useSearchTerm } from '../api/hooks';
 import type { Page, Store } from '../api/types';
-import { useI18n, type Language } from '../i18n';
+import { fill, useI18n, type Language } from '../i18n';
 import { color, radius, space, touch, type } from '../theme';
-import { Row, Segmented, Sheet } from './data';
+import { Row, Sheet } from './data';
+import { DateInput } from './DateInput';
 import { Field } from './kit';
 
 /** Decimal as typed by a person: digits with an optional dot or comma fraction. */
@@ -62,20 +63,66 @@ export function NumField({
   );
 }
 
-export function DateField({ label, value, onChange, error }: { label: string; value: string; onChange: (v: string) => void; error?: string | null }) {
+/** Why a YYYY-MM-DD value is not acceptable, or null when it is. */
+export function dateProblem(value: string, min?: string, max?: string): 'invalid' | 'early' | 'late' | null {
+  if (!isDate(value)) return 'invalid';
+  if (min && isDate(min) && value < min) return 'early';
+  if (max && isDate(max) && value > max) return 'late';
+  return null;
+}
+
+/** A from..to filter: both valid, in order, and not past today. */
+export function rangeOk(from: string, to: string) {
+  return !dateProblem(from, undefined, to) && !dateProblem(to, from, today());
+}
+
+/** From and To date fields for a filter, each limited by the other. */
+export function DateRange({ from, to, onFrom, onTo }: { from: string; to: string; onFrom: (v: string) => void; onTo: (v: string) => void }) {
   const { t } = useI18n();
-  const bad = value !== '' && !isDate(value);
   return (
-    <Field
-      label={label}
-      value={value}
-      onChangeText={onChange}
-      placeholder="YYYY-MM-DD"
-      autoCapitalize="none"
-      autoCorrect={false}
-      maxLength={10}
-      error={error ?? (bad ? t.common.invalidDate : null)}
-    />
+    <>
+      <DateField label={t.common.from} value={from} onChange={onFrom} max={isDate(to) ? to : today()} />
+      <DateField label={t.common.to} value={to} onChange={onTo} min={isDate(from) ? from : undefined} max={today()} />
+    </>
+  );
+}
+
+export function DateField({
+  label,
+  value,
+  onChange,
+  error,
+  min,
+  max,
+}: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  error?: string | null;
+  min?: string;
+  max?: string;
+}) {
+  const { t } = useI18n();
+  const problem = value === '' ? null : dateProblem(value, min, max);
+  const message =
+    error ??
+    (problem === 'invalid'
+      ? t.common.invalidDate
+      : problem === 'early'
+        ? fill(t.common.dateTooEarly, { date: min ?? '' })
+        : problem === 'late'
+          ? fill(t.common.dateTooLate, { date: max ?? '' })
+          : null);
+  return (
+    <View style={{ gap: space.xs }}>
+      <Text style={[type.label, { color: color.text }]}>{label}</Text>
+      <DateInput label={label} value={value} onChange={onChange} min={min} max={max} invalid={!!message} />
+      {message ? (
+        <Text style={[type.small, { color: color.danger }]} accessibilityLiveRegion="polite">
+          {message}
+        </Text>
+      ) : null}
+    </View>
   );
 }
 
@@ -89,6 +136,7 @@ export function PickField<T>({
   onPick,
   error,
   placeholder,
+  exclude,
 }: {
   label: string;
   display: string | null;
@@ -98,13 +146,102 @@ export function PickField<T>({
   onPick: (item: T) => void;
   error?: string | null;
   placeholder?: string;
+  /** Hides items already chosen elsewhere in the form. */
+  exclude?: (item: T) => boolean;
 }) {
-  const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
-  const query = useApi<Page<T> | T[]>(open ? path(q.trim()) : null);
-  const items = Array.isArray(query.data) ? query.data : query.data?.items;
+  const search = useSearchTerm(q);
+  const query = useApi<Page<T> | T[]>(open ? path(search) : null);
+  const all = Array.isArray(query.data) ? query.data : query.data?.items;
+  const items = exclude ? all?.filter((i) => !exclude(i)) : all;
+  return (
+    <PickerShell
+      label={label}
+      display={display}
+      error={error}
+      placeholder={placeholder}
+      open={open}
+      setOpen={setOpen}
+      q={q}
+      setQ={setQ}
+      loading={query.isPending}
+      items={items}
+      title={title}
+      subtitle={subtitle}
+      onPick={onPick}
+    />
+  );
+}
 
+/** Searchable single choice from a fixed list of options. */
+export function SelectField<V extends string>({
+  label,
+  value,
+  options,
+  onChange,
+  error,
+  placeholder,
+}: {
+  label: string;
+  value: V | '';
+  options: { value: V; label: string }[];
+  onChange: (v: V) => void;
+  error?: string | null;
+  placeholder?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [q, setQ] = useState('');
+  const needle = q.trim().toLowerCase();
+  const items = needle ? options.filter((o) => o.label.toLowerCase().includes(needle)) : options;
+  return (
+    <PickerShell
+      label={label}
+      display={options.find((o) => o.value === value)?.label ?? null}
+      error={error}
+      placeholder={placeholder}
+      open={open}
+      setOpen={setOpen}
+      q={q}
+      setQ={setQ}
+      loading={false}
+      items={items}
+      title={(o) => o.label}
+      onPick={(o) => onChange(o.value)}
+    />
+  );
+}
+
+function PickerShell<T>({
+  label,
+  display,
+  error,
+  placeholder,
+  open,
+  setOpen,
+  q,
+  setQ,
+  loading,
+  items,
+  title,
+  subtitle,
+  onPick,
+}: {
+  label: string;
+  display: string | null;
+  error?: string | null;
+  placeholder?: string;
+  open: boolean;
+  setOpen: (v: boolean) => void;
+  q: string;
+  setQ: (v: string) => void;
+  loading: boolean;
+  items: T[] | undefined;
+  title: (item: T) => string;
+  subtitle?: (item: T) => string | null;
+  onPick: (item: T) => void;
+}) {
+  const { t } = useI18n();
   return (
     <View style={{ gap: space.xs }}>
       <Text style={[type.label, { color: color.text }]}>{label}</Text>
@@ -130,7 +267,7 @@ export function PickField<T>({
       {error ? <Text style={[type.small, { color: color.danger }]}>{error}</Text> : null}
       <Sheet visible={open} title={label} onClose={() => setOpen(false)}>
         <Field label={t.common.search} value={q} onChangeText={setQ} autoFocus autoCorrect={false} />
-        {query.isPending ? (
+        {loading ? (
           <ActivityIndicator color={color.brand} />
         ) : !items?.length ? (
           <Text style={[type.body, { color: color.muted }]}>{t.common.noMatch}</Text>
@@ -178,7 +315,7 @@ export function StoreSelect({
     ...(stores.data ?? []).filter((s) => s.is_active).map((s) => ({ value: s.id, label: s.name })),
   ];
   if (stores.isPending) return <ActivityIndicator color={color.brand} />;
-  return <Segmented label={label ?? t.common.store} value={value} options={options} onChange={onChange} />;
+  return <SelectField label={label ?? t.common.store} value={value} options={options} onChange={onChange} />;
 }
 
 /** Product search path for pickers. */

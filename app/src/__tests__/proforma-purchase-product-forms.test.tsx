@@ -1,12 +1,12 @@
 /// <reference types="jest" />
-import { fireEvent, screen, waitFor } from '@testing-library/react-native';
+import { screen, waitFor } from '@testing-library/react-native';
 
 import type { Me } from '../api/client';
 import ProductScreen from '../../app/(app)/products/[id]';
 import NewProformaScreen from '../../app/(app)/proformas/new';
 import NewPurchaseScreen from '../../app/(app)/purchases/new';
 import { fill } from '../i18n';
-import { alice, en, fakeApi, page, pick, press, renderScreen, socket, supplier, type, users, writes } from '../testing/harness';
+import { alice, en, fakeApi, page, pick, pickDate, press, renderScreen, socket, supplier, type, users, writes } from '../testing/harness';
 
 const mockRouter = { replace: jest.fn(), back: jest.fn(), push: jest.fn(), canGoBack: () => false };
 let mockUser: Me = users.marketer;
@@ -86,9 +86,10 @@ describe('new purchase', () => {
     await press(en.common.save);
     expect(await screen.findByText(en.errors.purchase_empty)).toBeTruthy();
     await pick(en.purchases.supplier, 'Supply Co');
-    await type(en.purchases.purchaseDate, '2026-02-30');
-    expect(screen.getByText(en.common.invalidDate)).toBeTruthy();
-    await type(en.purchases.purchaseDate, '2026-12-01');
+    await pickDate(en.purchases.purchaseDate, '2026-12-01');
+    await pickDate(en.purchases.arrivalDate, '2026-11-30');
+    expect(screen.getByText(fill(en.common.dateTooEarly, { date: '2026-12-01' }))).toBeTruthy();
+    await pickDate(en.purchases.arrivalDate, '2026-12-02');
     await pick(en.purchases.addItem, 'Socket');
     await press(en.common.save);
     expect(screen.getByText(en.errors.invalid_quantity)).toBeTruthy();
@@ -105,6 +106,7 @@ describe('new purchase', () => {
     expect(post.body).toMatchObject({
       supplier_id: supplier.id,
       purchase_date: '2026-12-01',
+      arrival_date: '2026-12-02',
       items: [{ product_id: socket.id, qty: '20', unit_cost: '2000', extra_cost: '500' }],
     });
   });
@@ -126,7 +128,7 @@ describe('new product', () => {
     expect((await screen.findAllByText(en.common.required)).length).toBeGreaterThanOrEqual(4);
     expect(writes(calls)).toEqual([]);
 
-    await fireEvent.press(screen.getByText('Electrical'));
+    await pick(en.products.category, 'Electrical');
     await type(en.products.sku, ' CAB-2 ');
     await type(en.products.nameEn, 'Cable');
     await type(en.products.nameRw, 'Umugozi');

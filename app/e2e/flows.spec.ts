@@ -23,11 +23,7 @@ let manager: Page;
 
 test.beforeAll(async ({ browser, request }, info) => {
   const api = await adminApi(request);
-  const stores = (await api.get('/stores')) as { id: string; name: string; store_type: string }[];
-  if (!stores.some((s) => s.store_type === 'MAIN')) {
-    await api.post('/stores', { code: 'MAIN', name: 'Main store', location: 'Kigali', store_type: 'MAIN' });
-  }
-  const br = await api.post('/stores', { code: `B${run}`, name: branch, location: 'Musanze', store_type: 'BRANCH' });
+  const br = await api.post('/stores', { code: `B${run}`, name: branch, location: 'Musanze' });
   const cat = await api.post('/categories', { name_en: `Flow ${run}`, name_rw: `Flow ${run}` });
   await api.post('/products', { category_id: cat.id, sku: `FLOW-${run}`, name_en: product, name_rw: product, unit: 'pc', price: '3000' });
   await api.post('/suppliers', { company_name: `Flow Supplier ${run}`, contact_person: 'Sam', phone: '0788000000' });

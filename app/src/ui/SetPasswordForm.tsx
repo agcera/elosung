@@ -1,12 +1,12 @@
 import { Link } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Text } from 'react-native';
 
 import { api, ApiError } from '../api/client';
 import { useI18n } from '../i18n';
 import { color, type } from '../theme';
 import { AuthCard } from './AuthCard';
-import { Banner, Button } from './kit';
+import { Banner, Button, Field } from './kit';
 import { PasswordFields } from './PasswordFields';
 
 /** Shared by activation and password-reset links: both post `{ token, password }`. */
@@ -28,6 +28,19 @@ export function SetPasswordForm({
   const [fieldError, setFieldError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [account, setAccount] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!token) return;
+    let live = true;
+    const purpose = endpoint === '/auth/activate' ? 'activate' : 'reset';
+    api<{ account: string }>('/auth/link-account', { method: 'POST', json: { token, purpose } })
+      .then((r) => live && setAccount(r.account))
+      .catch((e) => live && e instanceof ApiError && e.code === 'token_invalid' && setError(t.auth.linkInvalid));
+    return () => {
+      live = false;
+    };
+  }, [token, endpoint, t]);
 
   async function submit() {
     setError(null);
@@ -44,6 +57,7 @@ export function SetPasswordForm({
       if (code === 'password_too_short' || code === 'password_blank') setFieldError(t.auth.tooShort);
       else if (code === 'password_too_long') setFieldError(t.auth.tooLong);
       else if (code === 'token_invalid') setError(t.auth.linkInvalid);
+      else if (code === 'rate_limited') setError(t.auth.rateLimited);
       else setError(t.common.error);
     } finally {
       setBusy(false);
@@ -75,6 +89,15 @@ export function SetPasswordForm({
   return (
     <AuthCard title={title} intro={intro}>
       {error ? <Banner tone="danger">{error}</Banner> : null}
+      {account ? (
+        <Field
+          label={t.auth.account}
+          value={account}
+          editable={false}
+          autoComplete="username"
+          textContentType="username"
+        />
+      ) : null}
       <PasswordFields value={password} onChange={setPassword} confirm={confirm} onConfirm={setConfirm} error={fieldError} />
       <Button label={t.auth.setPassword} onPress={submit} busy={busy} disabled={!password || !confirm} />
       {back}

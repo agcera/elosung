@@ -113,6 +113,10 @@ fn rule_code(constraint: Option<&str>, hint: Option<&str>) -> (&'static str, &'s
         (_, Some("append_only")) => ("append_only", "this record cannot be changed or deleted"),
         (_, Some("role_mismatch")) => ("role_mismatch", "the user does not have the required role"),
         (_, Some("store_scope")) => ("store_scope", "you can only act on your own store"),
+        (_, Some("main_store_locked")) => (
+            "main_store_locked",
+            "the main store cannot be removed or deactivated",
+        ),
         (_, Some("stock_mismatch")) => (
             "stock_mismatch",
             "stock movements do not match the document",

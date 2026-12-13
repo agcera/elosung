@@ -12,7 +12,7 @@ describe('navigation by role', () => {
   });
 
   it('gives marketers and customers only their screens', () => {
-    expect(routes(navFor('MARKETER'))).toEqual(['dashboard', 'proformas', 'products', 'quote-requests', 'settings']);
+    expect(routes(navFor('MARKETER'))).toEqual(['dashboard', 'proformas', 'customers', 'products', 'quote-requests', 'settings']);
     expect(routes(navFor('CUSTOMER'))).toEqual(['dashboard', 'invoices', 'settings']);
   });
 

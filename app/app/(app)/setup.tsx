@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { useAction, useApi } from '../../src/api/hooks';
 import type { Category, ExpenseCategory, Store } from '../../src/api/types';
 import { fill, useI18n } from '../../src/i18n';
-import { ActionError, Badge, Check, ListBody, Row, Section, Segmented, Sheet } from '../../src/ui/data';
+import { ActionError, Badge, Check, ListBody, Row, Section, Sheet } from '../../src/ui/data';
 import { localName } from '../../src/ui/form';
 import { Button, Field, Screen } from '../../src/ui/kit';
 import { RoleGate } from '../../src/ui/SectionStack';
@@ -40,7 +40,9 @@ function Stores() {
           />
         )}
       />
-      {editing ? <StoreSheet store={editing === 'new' ? undefined : editing} onClose={() => setEditing(null)} /> : null}
+      {editing ? (
+        <StoreSheet store={editing === 'new' ? undefined : editing} onClose={() => setEditing(null)} />
+      ) : null}
     </Section>
   );
 }
@@ -52,7 +54,6 @@ function StoreSheet({ store, onClose }: { store?: Store; onClose: () => void }) 
     name: store?.name ?? '',
     location: store?.location ?? '',
     phone: store?.phone ?? '',
-    store_type: store?.store_type ?? ('BRANCH' as Store['store_type']),
     is_active: store?.is_active ?? true,
   });
   const [tried, setTried] = useState(false);
@@ -65,7 +66,7 @@ function StoreSheet({ store, onClose }: { store?: Store; onClose: () => void }) 
     setTried(true);
     if ((!store && !f.code.trim()) || !f.name.trim() || !f.location.trim()) return;
     const common = { name: f.name.trim(), location: f.location.trim(), phone: f.phone.trim() || null };
-    const body = store ? { ...common, is_active: f.is_active } : { ...common, code: f.code.trim(), store_type: f.store_type };
+    const body = store ? { ...common, is_active: f.is_active } : { ...common, code: f.code.trim() };
     action.mutate(body, { onSuccess: onClose });
   };
   return (
@@ -73,21 +74,12 @@ function StoreSheet({ store, onClose }: { store?: Store; onClose: () => void }) 
       {!store ? (
         <>
           <Field label={t.setup.code} value={f.code} onChangeText={set('code')} autoCapitalize="characters" error={req(f.code)} />
-          <Segmented
-            label={t.setup.type}
-            value={f.store_type}
-            options={[
-              { value: 'MAIN', label: t.setup.MAIN },
-              { value: 'BRANCH', label: t.setup.BRANCH },
-            ]}
-            onChange={set('store_type')}
-          />
         </>
       ) : null}
       <Field label={t.setup.name} value={f.name} onChangeText={set('name')} error={req(f.name)} />
       <Field label={t.setup.location} value={f.location} onChangeText={set('location')} error={req(f.location)} />
       <Field label={fill(t.common.optional, { label: t.setup.phone })} value={f.phone} onChangeText={set('phone')} keyboardType="phone-pad" />
-      {store ? <Check label={t.common.active} value={f.is_active} onChange={set('is_active')} /> : null}
+      {store && store.store_type !== 'MAIN' ? <Check label={t.common.active} value={f.is_active} onChange={set('is_active')} /> : null}
       <ActionError error={action.error} />
       <Button label={store ? t.common.save : t.common.create} busy={action.isPending} onPress={submit} />
     </Sheet>

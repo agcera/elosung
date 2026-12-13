@@ -55,7 +55,7 @@ export default function SignIn() {
         label={t.auth.password}
         value={password}
         onChangeText={setPassword}
-        secureTextEntry
+        password
         autoComplete="current-password"
         textContentType="password"
         returnKeyType="go"

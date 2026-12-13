@@ -92,7 +92,6 @@ pub struct CreateStore {
     pub name: String,
     pub location: String,
     pub phone: Option<String>,
-    pub store_type: String,
 }
 
 async fn create_store(
@@ -111,23 +110,15 @@ async fn create_store(
             "2–16 letters, digits or dashes",
         ));
     }
-    if !matches!(req.store_type.as_str(), "MAIN" | "BRANCH") {
-        return Err(ApiError::validation(
-            "invalid_store_type",
-            "store_type",
-            "MAIN or BRANCH",
-        ));
-    }
     let mut tx = db::begin(&state.db, &user.ctx).await?;
     let dto = sqlx::query_as(
-        "INSERT INTO stores (code, name, location, phone, store_type) VALUES ($1, $2, $3, $4, $5::store_type)
+        "INSERT INTO stores (code, name, location, phone, store_type) VALUES ($1, $2, $3, $4, 'BRANCH')
          RETURNING id, code, name, location, phone, store_type::text AS store_type, is_active",
     )
     .bind(code)
     .bind(required(&req.name, "name")?)
     .bind(required(&req.location, "location")?)
     .bind(optional(req.phone))
-    .bind(&req.store_type)
     .fetch_one(&mut *tx)
     .await?;
     tx.commit().await?;
@@ -161,6 +152,18 @@ async fn update_store(
         .transpose()?;
     let mut tx = db::begin(&state.db, &user.ctx).await?;
     if req.is_active == Some(false) {
+        let is_main: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM stores WHERE id = $1 AND store_type = 'MAIN')",
+        )
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await?;
+        if is_main {
+            return Err(ApiError::conflict(
+                "main_store_locked",
+                "the main store cannot be deactivated",
+            ));
+        }
         let has_stock: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM store_stock WHERE store_id = $1 AND quantity > 0)",
         )

@@ -131,7 +131,7 @@ function EditUser({ user: u }: { user: User }) {
         <Field label={t.users.fullName} value={f.full_name} onChangeText={set('full_name')} error={!f.full_name.trim() ? t.common.required : null} />
         <Field label={fill(t.common.optional, { label: t.users.phone })} value={f.phone} onChangeText={set('phone')} keyboardType="phone-pad" />
         {u.role === 'STORE_MANAGER' ? <StoreSelect label={t.users.store} value={f.store_id} onChange={set('store_id')} /> : null}
-        <Check label={t.common.active} value={f.is_active} onChange={set('is_active')} />
+        <Check label={t.users.active} value={f.is_active} onChange={set('is_active')} />
         <ActionError error={update.error} />
         {saved ? <Banner tone="success">{t.common.saved}</Banner> : null}
         <Button label={t.common.save} busy={update.isPending} onPress={submit} />

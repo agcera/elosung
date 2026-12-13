@@ -2,10 +2,10 @@ import { useRouter } from 'expo-router';
 import { useState } from 'react';
 
 import { qs } from '../../../src/api/client';
-import { useList } from '../../../src/api/hooks';
+import { useList, useSearchTerm } from '../../../src/api/hooks';
 import type { SaleStatus, SaleSummary } from '../../../src/api/types';
 import { useUser } from '../../../src/auth/AuthProvider';
-import { dateTime, money } from '../../../src/format';
+import { dateTime, moneyShort } from '../../../src/format';
 import { useI18n } from '../../../src/i18n';
 import { Badge, ListBody, Pager, Row, Segmented, statusTone, Toolbar } from '../../../src/ui/data';
 import { StoreSelect } from '../../../src/ui/form';
@@ -18,8 +18,9 @@ export default function SalesScreen() {
   const [status, setStatus] = useState<SaleStatus | ''>('');
   const [store, setStore] = useState('');
   const [q, setQ] = useState('');
+  const search = useSearchTerm(q);
   const [page, setPage] = useState(1);
-  const list = useList<SaleSummary>(`/sales${qs({ status, store_id: store, q: q.trim(), page, per_page: 25 })}`);
+  const list = useList<SaleSummary>(`/sales${qs({ status, store_id: store, q: search, page, per_page: 25 })}`);
   const change = <T,>(fn: (v: T) => void) => (v: T) => {
     fn(v);
     setPage(1);
@@ -46,8 +47,8 @@ export default function SalesScreen() {
             key={s.id}
             title={`${s.number ?? t.status.DRAFT} · ${s.company_name || s.customer_name}`}
             subtitle={[dateTime(s.posted_at ?? s.created_at), s.store_name, s.sold_by_name].join(' · ')}
-            value={money(s.total)}
-            detail={s.balance && Number(s.balance) > 0 ? `${t.sales.balance} ${money(s.balance)}` : null}
+            value={moneyShort(s.total)}
+            detail={s.balance && Number(s.balance) > 0 ? `${t.sales.balance} ${moneyShort(s.balance)}` : null}
             badge={
               <Toolbar>
                 <Badge label={t.status[s.status]} tone={statusTone(s.status)} />

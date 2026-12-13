@@ -18,12 +18,14 @@ export type IconName =
   | 'setup'
   | 'audit'
   | 'proformas'
-  | 'more';
+  | 'more'
+  | 'eye'
+  | 'eyeOff';
 
 const GEAR =
   'M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z';
 
-/** Line icons for navigation only (owner rule: icons where they carry meaning). */
+/** Line icons where they carry meaning: navigation and the password visibility toggle. */
 export function Icon({ name, size = 22, color }: { name: IconName; size?: number; color: string }) {
   const s = { stroke: color, strokeWidth: 1.8, fill: 'none', strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const };
   return (
@@ -120,6 +122,20 @@ function shapes(name: IconName, s: object) {
           <Circle cx={5} cy={12} r={1.3} {...s} />
           <Circle cx={12} cy={12} r={1.3} {...s} />
           <Circle cx={19} cy={12} r={1.3} {...s} />
+        </>
+      );
+    case 'eye':
+      return (
+        <>
+          <Path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" {...s} />
+          <Circle cx={12} cy={12} r={3} {...s} />
+        </>
+      );
+    case 'eyeOff':
+      return (
+        <>
+          <Path d="M9.9 5.2A10.4 10.4 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-2.6 3.5M6.6 6.6A16.5 16.5 0 0 0 2 12s3.6 7 10 7a9.8 9.8 0 0 0 5.4-1.6" {...s} />
+          <Path d="M9.9 9.9a3 3 0 0 0 4.2 4.2M3 3l18 18" {...s} />
         </>
       );
   }

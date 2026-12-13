@@ -21,6 +21,48 @@ export function qty(value: string | number | null | undefined): string {
   return Number.isFinite(n) ? String(n) : String(value);
 }
 
+const UNITS = [
+  { size: 1e12, suffix: 'T' },
+  { size: 1e9, suffix: 'B' },
+  { size: 1e6, suffix: 'M' },
+  { size: 1e3, suffix: 'K' },
+];
+
+/** Three significant digits: 1.51, 15.1, 151. */
+function sig3(x: number): number {
+  const dp = x < 10 ? 2 : x < 100 ? 1 : 0;
+  return Number(x.toFixed(dp));
+}
+
+/**
+ * Short form for tight spaces: below `from` the exact value (`exact`), from there on K, M, B, T with
+ * three significant digits, e.g. `1,511,000` → `1.51M`. Past 999T the T count is grouped (`1,250T`).
+ */
+export function compact(
+  value: string | number | null | undefined,
+  from = 1e6,
+  exact: (v: string | number | null | undefined) => string = money,
+): string {
+  if (value === null || value === undefined || value === '') return '—';
+  const n = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(n) || Math.abs(n) < Math.max(from, 1e3)) return exact(value);
+  const abs = Math.abs(n);
+  let i = UNITS.findIndex((u) => abs >= u.size);
+  let r = sig3(abs / UNITS[i].size);
+  if (r >= 1000 && i > 0) {
+    i -= 1;
+    r = sig3(abs / UNITS[i].size);
+  }
+  const text = r >= 1000 ? String(Math.round(r)).replace(/\B(?=(\d{3})+(?!\d))/g, ',') : String(r);
+  return `${n < 0 ? '-' : ''}${text}${UNITS[i].suffix}`;
+}
+
+/** Money for lists, tiles and summaries: exact below `from` (default one million). */
+export const moneyShort = (value: string | number | null | undefined, from = 1e6) => compact(value, from, money);
+
+/** Quantities and counts for lists and tiles: exact below `from` (default one million). */
+export const qtyShort = (value: string | number | null | undefined, from = 1e6) => compact(value, from, qty);
+
 const KIGALI_OFFSET_MS = 2 * 60 * 60 * 1000;
 
 function kigali(iso: string | Date): Date {

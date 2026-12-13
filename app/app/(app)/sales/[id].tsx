@@ -9,11 +9,11 @@ import { Attachments, canSeeAttachments } from '../../../src/ui/Attachments';
 import { qty } from '../../../src/format';
 import { fill, useI18n } from '../../../src/i18n';
 import { color, type } from '../../../src/theme';
-import { ActionError, Check, ErrorRetry, ReasonDialog, Row, Section, Toolbar } from '../../../src/ui/data';
+import { ActionError, Check, ErrorRetry, ReasonDialog, ReverseButton, Row, Section, Toolbar } from '../../../src/ui/data';
 import { dec, isDecimal, localName, NumField } from '../../../src/ui/form';
 import { Banner, Button, Field, Screen } from '../../../src/ui/kit';
 import { InvoicePdfButton, SaleHeader, SaleLines, SaleTotals } from '../../../src/ui/SaleView';
-import { fromSaleLine, linesBody, linesValid, SaleLinesEditor, type DraftLine } from '../../../src/ui/SaleLines';
+import { fromSaleLine, linesBody, linesValid, SaleLinesEditor, useLineStock, type DraftLine } from '../../../src/ui/SaleLines';
 
 export default function SaleScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -41,6 +41,7 @@ function Draft({ sale: s }: { sale: Sale }) {
   const { t } = useI18n();
   const router = useRouter();
   const [lines, setLines] = useState<DraftLine[]>(() => s.items.map(fromSaleLine));
+  const stock = useLineStock();
   const [dirty, setDirty] = useState(false);
   const [tried, setTried] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -67,6 +68,7 @@ function Draft({ sale: s }: { sale: Sale }) {
         }}
         storeId={s.store_id}
         tried={tried}
+        stock={stock}
       />
       {dirty ? (
         <Section>
@@ -77,7 +79,7 @@ function Draft({ sale: s }: { sale: Sale }) {
               busy={save.isPending}
               onPress={() => {
                 setTried(true);
-                if (linesValid(lines)) put(lines);
+                if (linesValid(lines, stock.available)) put(lines);
               }}
             />
             <Button
@@ -207,7 +209,7 @@ function Posted({ sale: s }: { sale: Sale }) {
           <Button label={t.customers.record} onPress={() => router.push(`/payments/new?customer=${s.customer_id}`)} />
         ) : null}
         {s.status === 'POSTED' && user.role === 'ADMIN' ? (
-          <Button variant="danger" label={t.sales.reverse} onPress={() => setReversing(true)} />
+          <ReverseButton label={t.sales.reverse} blocked={Number(s.paid ?? 0) > 0 ? t.sales.reverseBlocked : null} onPress={() => setReversing(true)} />
         ) : null}
       </Toolbar>
       <ReasonDialog

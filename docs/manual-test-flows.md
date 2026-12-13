@@ -31,7 +31,7 @@ Accounts: admin@example.test (Admin), manager.main@ / manager.musanze@ / manager
 2. Deactivate Musanze (has stock) ❌ "move the store's stock out before deactivating it". Deactivate Rubavu (empty) ✅.
 3. Categories: new `Tools` / `Ibikoresho` ✅; again `Tools` ❌ "a category with this name exists".
 4. Product: Tools, SKU `TL-HAMMER`, `Hammer` / `Inyundo`, unit `pc`, price `8500`, min stock `5` ✅. ❌ price `-1` or `1.234` → "price must be positive with at most 2 decimals". ❌ min stock `-1` → "cannot be negative".
-5. Upload image PNG/JPEG < 2 MB ✅ shows in catalogue. ❌ 3 MB file → "at most 2 MB"; ❌ a .txt renamed .png → "use a JPEG, PNG or WebP image". Remove image ✅.
+5. Upload image PNG/JPEG < 5 MB ✅ shows in catalogue. ❌ 6 MB file → "at most 5 MB"; ❌ a .txt renamed .png → "use a JPEG, PNG or WebP image". Remove image ✅.
 6. Prices: Hammer new price `9000` from tomorrow ✅; ❌ date yesterday → "prices cannot be back-dated"; ❌ same date again → "a price already starts at or after this date". Edit price via product form ❌ "change prices through the price history".
 7. Manager/Marketer: products visible, no edit buttons.
 

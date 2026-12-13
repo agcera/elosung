@@ -6,11 +6,11 @@ import { saveFile } from '../../src/api/files';
 import { useApi } from '../../src/api/hooks';
 import type { ReportColumn, ReportData } from '../../src/api/types';
 import { useUser } from '../../src/auth/AuthProvider';
-import { money, qty } from '../../src/format';
+import { moneyShort, qtyShort } from '../../src/format';
 import { useI18n } from '../../src/i18n';
 import { color, radius, space, type } from '../../src/theme';
 import { ActionError, ErrorRetry, Section, Segmented, Toolbar } from '../../src/ui/data';
-import { DateField, isDate, monthStart, StoreSelect, today } from '../../src/ui/form';
+import { DateRange, monthStart, rangeOk, StoreSelect, today } from '../../src/ui/form';
 import { Button, Screen } from '../../src/ui/kit';
 import { RoleGate } from '../../src/ui/SectionStack';
 
@@ -55,7 +55,7 @@ export default function ReportsScreen() {
       format,
       lang: format ? lang : undefined,
     });
-  const valid = !spec.period || (isDate(from) && isDate(to));
+  const valid = !spec.period || rangeOk(from, to);
   const report = useApi<ReportData>(shown);
 
   const download = async (format: 'xlsx' | 'pdf') => {
@@ -85,8 +85,7 @@ export default function ReportsScreen() {
           />
           {spec.period ? (
             <>
-              <DateField label={t.common.from} value={from} onChange={setFrom} />
-              <DateField label={t.common.to} value={to} onChange={setTo} />
+              <DateRange from={from} to={to} onFrom={setFrom} onTo={setTo} />
             </>
           ) : null}
           {spec.store && admin ? <StoreSelect allowAll value={store} onChange={setStore} /> : null}
@@ -121,8 +120,8 @@ export default function ReportsScreen() {
 
 function cell(col: ReportColumn, v: string | number | null | undefined): string {
   if (v === null || v === undefined || v === '') return '';
-  if (col.kind === 'money') return money(v);
-  if (col.kind === 'qty') return qty(v);
+  if (col.kind === 'money') return moneyShort(v, 1e3);
+  if (col.kind === 'qty') return qtyShort(v, 1e3);
   return String(v);
 }
 

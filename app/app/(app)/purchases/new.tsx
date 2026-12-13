@@ -5,11 +5,11 @@ import { Text } from 'react-native';
 import { qs } from '../../../src/api/client';
 import { useAction } from '../../../src/api/hooks';
 import type { Product, Purchase, Supplier } from '../../../src/api/types';
-import { money } from '../../../src/format';
+import { money, qty } from '../../../src/format';
 import { fill, useI18n } from '../../../src/i18n';
 import { color, type } from '../../../src/theme';
 import { ActionError, KV, Section, Toolbar } from '../../../src/ui/data';
-import { dec, DateField, isDate, isDecimal, localName, NumField, PickField, productSearch, today } from '../../../src/ui/form';
+import { dateProblem, dec, DateField, isDecimal, localName, NumField, PickField, productSearch, today } from '../../../src/ui/form';
 import { Button, Field, Screen } from '../../../src/ui/kit';
 
 type Line = { product: Product; qty: string; unit_cost: string; extra_cost: string };
@@ -32,7 +32,7 @@ export default function NewPurchaseScreen() {
 
   const submit = () => {
     setTried(true);
-    if (!supplier || !isDate(purchaseDate) || !isDate(arrivalDate) || !lines.length || !lines.every(lineOk)) return;
+    if (!supplier || dateProblem(purchaseDate, undefined, today()) || dateProblem(arrivalDate, purchaseDate) || !lines.length || !lines.every(lineOk)) return;
     create.mutate(
       {
         supplier_id: supplier.id,
@@ -64,8 +64,8 @@ export default function NewPurchaseScreen() {
           error={tried && !supplier ? t.common.required : null}
         />
         <Field label={fill(t.common.optional, { label: t.purchases.invoiceNo })} value={invoiceNo} onChangeText={setInvoiceNo} />
-        <DateField label={t.purchases.purchaseDate} value={purchaseDate} onChange={setPurchaseDate} />
-        <DateField label={t.purchases.arrivalDate} value={arrivalDate} onChange={setArrivalDate} />
+        <DateField label={t.purchases.purchaseDate} value={purchaseDate} onChange={setPurchaseDate} max={today()} />
+        <DateField label={t.purchases.arrivalDate} value={arrivalDate} onChange={setArrivalDate} min={purchaseDate} />
         <Text style={[type.small, { color: color.muted }]}>{t.purchases.receivedInto}</Text>
       </Section>
 
@@ -81,6 +81,11 @@ export default function NewPurchaseScreen() {
               onChange={(v) => setLine(i, { extra_cost: v })}
               error={l.extra_cost && !isDecimal(l.extra_cost) ? t.common.invalidNumber : null}
             />
+            {lineOk(l) ? (
+              <Text style={[type.label, { color: color.ink }]}>
+                {`${qty(dec(l.qty))} × ${money(dec(l.unit_cost))}${l.extra_cost ? ` + ${money(dec(l.extra_cost))}` : ''} = ${money(String(Number(dec(l.qty)) * Number(dec(l.unit_cost)) + Number(dec(l.extra_cost || '0'))))}`}
+              </Text>
+            ) : null}
           </Section>
         ))}
         <PickField<Product>
@@ -89,6 +94,7 @@ export default function NewPurchaseScreen() {
           path={(q) => productSearch(q)}
           title={(p) => localName(lang, p)}
           subtitle={(p) => `${p.sku} · ${p.unit}`}
+          exclude={(p) => lines.some((l) => l.product.id === p.id)}
           onPick={(p) => setLines((ls) => [...ls, { product: p, qty: '', unit_cost: '', extra_cost: '' }])}
           error={tried && !lines.length ? t.errors.purchase_empty : null}
         />

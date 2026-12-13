@@ -100,6 +100,7 @@ export default function NewProformaScreen() {
           path={(q) => productSearch(q)}
           title={(p) => localName(lang, p)}
           subtitle={(p) => [p.sku, p.current_price ? money(p.current_price) : t.proformas.noPrice, `${qty(p.quantity)} ${p.unit}`].join(' · ')}
+          exclude={(p) => lines.some((l) => l.product.id === p.id)}
           onPick={(p) => {
             if (!p.current_price || lines.some((l) => l.product.id === p.id)) return;
             setLines((ls) => [...ls, { product: p, qty: '1' }]);

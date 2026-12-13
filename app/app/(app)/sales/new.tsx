@@ -12,7 +12,7 @@ import { blankCustomer, customerBody, CustomerFieldsView, customerValid, type Cu
 import { ActionError, ErrorRetry, Section, Segmented } from '../../../src/ui/data';
 import { PickField, StoreSelect } from '../../../src/ui/form';
 import { Button, Field, Screen } from '../../../src/ui/kit';
-import { linesBody, linesValid, SaleLinesEditor, type DraftLine } from '../../../src/ui/SaleLines';
+import { linesBody, linesValid, SaleLinesEditor, useLineStock, type DraftLine } from '../../../src/ui/SaleLines';
 
 export default function NewSaleScreen() {
   const { customer: customerParam, proforma: proformaParam } = useLocalSearchParams<{ customer?: string; proforma?: string }>();
@@ -58,6 +58,7 @@ function NewSaleForm({ customer: presetCustomer, proforma }: { customer: Custome
   const [store, setStore] = useState('');
   const [notes, setNotes] = useState('');
   const [lines, setLines] = useState<DraftLine[]>(() => (proforma ? proformaLines(proforma) : []));
+  const stock = useLineStock();
   const [tried, setTried] = useState(false);
   const create = useAction<object, Sale>('POST', '/sales');
   const customer = picked ?? presetCustomer;
@@ -66,7 +67,7 @@ function NewSaleForm({ customer: presetCustomer, proforma }: { customer: Custome
   const submit = () => {
     setTried(true);
     const customerOk = mode === 'existing' ? !!customer : customerValid(newCustomer);
-    if (!customerOk || !storeId || !linesValid(lines)) return;
+    if (!customerOk || !storeId || !linesValid(lines, stock.available)) return;
     create.mutate(
       {
         ...(mode === 'existing' ? { customer_id: customer?.id } : { new_customer: customerBody(newCustomer, false) }),
@@ -109,7 +110,7 @@ function NewSaleForm({ customer: presetCustomer, proforma }: { customer: Custome
           {tried && !store ? <Text style={[type.small, { color: color.danger }]}>{t.common.required}</Text> : null}
         </Section>
       ) : null}
-      <SaleLinesEditor lines={lines} onChange={setLines} storeId={storeId} tried={tried} />
+      <SaleLinesEditor lines={lines} onChange={setLines} storeId={storeId} tried={tried} stock={stock} />
       <Section>
         <Field label={fill(t.common.optional, { label: t.common.notes })} value={notes} onChangeText={setNotes} multiline />
         <ActionError error={create.error} />

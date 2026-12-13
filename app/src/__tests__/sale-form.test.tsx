@@ -80,7 +80,7 @@ it('makes an admin pick the store and sends it', async () => {
   await press(en.sales.saveDraft);
   expect(await screen.findByText(en.common.required)).toBeTruthy();
   expect(writes(calls)).toEqual([]);
-  await fireEvent.press(await screen.findByText('Musanze'));
+  await pick(en.common.store, 'Musanze');
   await press(en.sales.saveDraft);
   await waitFor(() => expect(writes(calls)).toHaveLength(1));
   expect(writes(calls)[0].body).toMatchObject({ store_id: 'store-br' });

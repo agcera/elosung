@@ -42,15 +42,13 @@ fn id(v: &Value) -> String {
 async fn setup(pool: PgPool) -> Fx {
     let a = app(pool);
     let admin = admin_token(&a).await;
-    let main = a
+    let main = main_store(&a).await;
+    let branch = a
         .post(
             "/stores",
             &admin,
-            json!({ "code": "MAIN", "name": "Main", "location": "Kigali", "store_type": "MAIN" }),
+            json!({ "code": "BR1", "name": "Musanze", "location": "Musanze" }),
         )
-        .await;
-    let branch = a
-        .post("/stores", &admin, json!({ "code": "BR1", "name": "Musanze", "location": "Musanze", "store_type": "BRANCH" }))
         .await;
     let cat = a
         .post(

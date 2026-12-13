@@ -2,7 +2,23 @@ import { keepPreviousData, onlineManager, useMutation, useQuery, useQueryClient,
 import { randomUUID } from 'expo-crypto';
 import { useEffect, useState } from 'react';
 
-import { api } from './client';
+import { api, qs } from './client';
+
+/** A product's quantity in one store (null while loading or without a store). */
+export function useStoreQty(productId: string, storeId: string | null | undefined) {
+  const res = useApi<{ quantity: string }>(storeId ? `/products/${productId}${qs({ store_id: storeId })}` : null);
+  return res.data ? Number(res.data.quantity) : null;
+}
+
+/** Search text to send to the API: trimmed, and only once typing pauses for `ms`. */
+export function useSearchTerm(text: string, ms = 300) {
+  const [term, setTerm] = useState(text.trim());
+  useEffect(() => {
+    const id = setTimeout(() => setTerm(text.trim()), ms);
+    return () => clearTimeout(id);
+  }, [text, ms]);
+  return term;
+}
 
 /** GET a path; the persisted cache shows the last result at once and refreshes in the background. */
 export function useApi<T>(path: string | null, options?: Omit<UseQueryOptions<T>, 'queryKey' | 'queryFn'>) {

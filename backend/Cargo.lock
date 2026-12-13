@@ -908,6 +908,8 @@ dependencies = [
  "chrono",
  "hex",
  "http-body-util",
+ "image",
+ "image-webp",
  "lettre",
  "object_store",
  "rand 0.10.5",

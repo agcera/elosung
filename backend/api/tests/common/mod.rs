@@ -249,6 +249,33 @@ pub async fn admin_token(a: &App) -> String {
     res.body["access_token"].as_str().unwrap().to_string()
 }
 
+/// A real PNG of the given size, filled with one colour.
+pub fn png(width: u32, height: u32, shade: u8) -> Vec<u8> {
+    let img = image::RgbImage::from_pixel(width, height, image::Rgb([shade, 120, 60]));
+    let mut out = std::io::Cursor::new(Vec::new());
+    img.write_to(&mut out, image::ImageFormat::Png).unwrap();
+    out.into_inner()
+}
+
+pub fn is_webp(bytes: &[u8]) -> bool {
+    bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP"
+}
+
+/// The main store, as the prod seed creates it; shaped like a `POST /stores` response.
+pub async fn main_store(a: &App) -> Res {
+    let id: Uuid = sqlx::query_scalar(
+        "INSERT INTO stores (code,name,location,store_type) VALUES ('MAIN','Main','Kigali','MAIN') RETURNING id",
+    )
+    .fetch_one(&a.state.db)
+    .await
+    .unwrap();
+    Res {
+        status: StatusCode::CREATED,
+        body: json!({ "id": id }),
+        set_cookies: Vec::new(),
+    }
+}
+
 pub async fn branch_store(pool: &PgPool) -> Uuid {
     sqlx::query_scalar("INSERT INTO stores (code,name,location,store_type) VALUES ('BR1','Branch','Musanze','BRANCH') RETURNING id")
         .fetch_one(pool)

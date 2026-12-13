@@ -166,6 +166,9 @@ pub struct TransferDto {
     #[serde(flatten)]
     pub summary: TransferSummary,
     pub items: Vec<TransferItemDto>,
+    /// Why reversing would be refused right now: `stock_used` when the receiving store no
+    /// longer holds everything it received. `None` when it can be reversed or is not posted.
+    pub reversal_block: Option<&'static str>,
 }
 
 const SELECT_TRANSFER: &str = "
@@ -403,7 +406,21 @@ async fn load_transfer(conn: &mut PgConnection, id: Uuid) -> ApiResult<TransferD
     .bind(id)
     .fetch_all(&mut *conn)
     .await?;
-    Ok(TransferDto { summary, items })
+    let stock_used: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM transfers t
+                          JOIN (SELECT batch_id, sum(qty) AS qty FROM transfer_items WHERE transfer_id = $1
+                                 GROUP BY batch_id) i ON true
+                          LEFT JOIN store_stock ss ON ss.batch_id = i.batch_id AND ss.store_id = t.to_store_id
+                         WHERE t.id = $1 AND t.status = 'POSTED' AND coalesce(ss.quantity, 0) < i.qty)",
+    )
+    .bind(id)
+    .fetch_one(&mut *conn)
+    .await?;
+    Ok(TransferDto {
+        summary,
+        items,
+        reversal_block: stock_used.then_some("stock_used"),
+    })
 }
 
 #[derive(Deserialize)]

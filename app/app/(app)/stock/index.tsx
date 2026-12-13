@@ -1,12 +1,14 @@
 import { useState } from 'react';
+import { Text } from 'react-native';
 
 import { qs } from '../../../src/api/client';
 import { saveFile } from '../../../src/api/files';
 import { useAction, useList } from '../../../src/api/hooks';
 import type { BatchStock, Movement, StockRow } from '../../../src/api/types';
 import { useUser } from '../../../src/auth/AuthProvider';
-import { date, dateTime, money, qty } from '../../../src/format';
-import { useI18n } from '../../../src/i18n';
+import { date, dateTime, money, qtyShort } from '../../../src/format';
+import { fill, useI18n } from '../../../src/i18n';
+import { color, type } from '../../../src/theme';
 import { ActionError, Badge, Check, ListBody, Pager, Row, Segmented, Sheet, Toolbar } from '../../../src/ui/data';
 import { dec, isDecimal, localName, NumField, StoreSelect } from '../../../src/ui/form';
 import { Button, Field, Screen } from '../../../src/ui/kit';
@@ -65,7 +67,7 @@ export default function StockScreen() {
               key={`${r.store_id}-${r.product_id}`}
               title={localName(lang, r)}
               subtitle={`${r.sku} · ${r.store_name}`}
-              value={`${qty(r.quantity)} ${r.unit}`}
+              value={`${qtyShort(r.quantity)} ${r.unit}`}
               badge={r.low_stock ? <Badge label={t.status.LOW} tone="warning" /> : null}
             />
           )}
@@ -79,7 +81,7 @@ export default function StockScreen() {
               key={`${b.store_id}-${b.batch_id}`}
               title={`${b.batch_no} · ${localName(lang, b)}`}
               subtitle={`${b.store_name} · ${t.stock.received} ${date(b.received_at)}${b.landed_unit_cost ? ` · ${t.stock.landed} ${money(b.landed_unit_cost)}` : ''}`}
-              value={qty(b.quantity)}
+              value={qtyShort(b.quantity)}
               badge={
                 <Toolbar>
                   <Button variant="ghost" label={t.stock.label} onPress={() => label(b)} />
@@ -98,8 +100,8 @@ export default function StockScreen() {
               key={m.id}
               title={`${t.movements[m.movement_type as keyof typeof t.movements] ?? m.movement_type} · ${localName(lang, m)}`}
               subtitle={[dateTime(m.created_at), m.store_name, m.batch_no, m.ref_number, `${t.stock.by} ${m.actor_name}`, m.reason].filter(Boolean).join(' · ')}
-              value={`${Number(m.qty_change) > 0 ? '+' : ''}${qty(m.qty_change)}`}
-              detail={`${t.stock.balance} ${qty(m.balance_after)}`}
+              value={`${Number(m.qty_change) > 0 ? '+' : ''}${qtyShort(m.qty_change)}`}
+              detail={`${t.stock.balance} ${qtyShort(m.balance_after)}`}
             />
           )}
         />
@@ -116,16 +118,21 @@ function AdjustSheet({ batch, onClose }: { batch: BatchStock; onClose: () => voi
   const [reason, setReason] = useState('');
   const adjust = useAction<object>('POST', '/stock/adjustments');
   const bad = change !== '' && (!isDecimal(change, true) || Number(dec(change)) === 0);
+  const after = !bad && change !== '' ? Number(batch.quantity) + Number(dec(change)) : null;
+  const below = after !== null && after < 0;
   return (
     <Sheet visible title={`${t.stock.adjust} · ${batch.batch_no}`} onClose={onClose}>
-      <Row title={localName(lang, batch)} subtitle={batch.store_name} value={qty(batch.quantity)} />
-      <NumField allowNegative label={t.stock.qtyChange} hint={t.stock.adjustIntro} value={change} onChange={setChange} error={bad ? t.errors.invalid_quantity : null} />
+      <Row title={localName(lang, batch)} subtitle={batch.store_name} value={qtyShort(batch.quantity)} />
+      <NumField allowNegative label={t.stock.qtyChange} hint={t.stock.adjustIntro} value={change} onChange={setChange} error={bad ? t.errors.invalid_quantity : below ? fill(t.stock.adjustBelow, { qty: qtyShort(batch.quantity) }) : null} />
+      {after !== null && !below ? (
+        <Text style={[type.small, { color: color.muted }]}>{fill(t.stock.adjustAfter, { before: qtyShort(batch.quantity), after: qtyShort(String(after)) })}</Text>
+      ) : null}
       <Field label={t.common.reason} hint={t.common.reasonHint} value={reason} onChangeText={setReason} multiline />
       <ActionError error={adjust.error} />
       <Button
         label={t.common.save}
         busy={adjust.isPending}
-        disabled={!change || bad || !reason.trim()}
+        disabled={!change || bad || below || !reason.trim()}
         onPress={() =>
           adjust.mutate(
             { store_id: batch.store_id, batch_id: batch.batch_id, qty_change: dec(change), reason: reason.trim() },

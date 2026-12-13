@@ -33,6 +33,7 @@ pub fn router() -> Router<AppState> {
         .route("/me", get(me))
         .route("/me/preferences", put(update_preferences))
         .route("/activate", post(activate))
+        .route("/link-account", post(link_account))
         .route("/password-reset/request", post(request_reset))
         .route("/password-reset/confirm", post(confirm_reset))
 }
@@ -462,6 +463,55 @@ async fn consume_token(
             "the link is invalid or has expired",
         )
     })
+}
+
+#[derive(Deserialize)]
+pub struct LinkAccountRequest {
+    pub token: String,
+    /// `activate` or `reset`.
+    pub purpose: String,
+}
+
+/// The sign-in name of a still-valid activation or reset link, without using it up, so the
+/// set-password form can name the account for password managers.
+async fn link_account(
+    State(state): State<AppState>,
+    Ctx(ctx): Ctx,
+    Json(req): Json<LinkAccountRequest>,
+) -> ApiResult<Json<serde_json::Value>> {
+    limited(
+        &state,
+        format!("link:ip:{}", ctx.ip.clone().unwrap_or_default()),
+    )?;
+    let purpose = match req.purpose.as_str() {
+        "activate" => TokenPurpose::VerifyEmail,
+        "reset" => TokenPurpose::ResetPassword,
+        _ => {
+            return Err(ApiError::validation(
+                "invalid_purpose",
+                "purpose",
+                "activate or reset",
+            ));
+        }
+    };
+    let account: Option<String> = sqlx::query_scalar(
+        "SELECT coalesce(u.email, u.username) FROM auth_tokens t JOIN users u ON u.id = t.user_id
+          WHERE t.token_hash = $1 AND t.purpose = $2::auth_token_purpose
+            AND t.used_at IS NULL AND t.expires_at > now() AND u.is_active",
+    )
+    .bind(tokens::hash(&req.token))
+    .bind(purpose.db())
+    .fetch_optional(&state.db)
+    .await?
+    .flatten();
+    let account = account.ok_or_else(|| {
+        ApiError::validation(
+            "token_invalid",
+            "token",
+            "the link is invalid or has expired",
+        )
+    })?;
+    Ok(Json(serde_json::json!({ "account": account })))
 }
 
 async fn activate(

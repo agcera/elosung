@@ -33,16 +33,14 @@ fn id(v: &Value) -> String {
 async fn setup(pool: PgPool) -> Fx {
     let a = app(pool);
     let admin = admin_token(&a).await;
-    let main = a
+    let main = main_store(&a).await;
+    assert_eq!(main.status, StatusCode::CREATED, "{:?}", main.body);
+    let branch = a
         .post(
             "/stores",
             &admin,
-            json!({ "code": "main", "name": "Main", "location": "Kigali", "store_type": "MAIN" }),
+            json!({ "code": "BR1", "name": "Musanze", "location": "Musanze" }),
         )
-        .await;
-    assert_eq!(main.status, StatusCode::CREATED, "{:?}", main.body);
-    let branch = a
-        .post("/stores", &admin, json!({ "code": "BR1", "name": "Musanze", "location": "Musanze", "store_type": "BRANCH" }))
         .await;
     let cat = a
         .post(
@@ -302,10 +300,18 @@ async fn reversing_a_purchase_removes_its_stock_unless_already_moved(pool: PgPoo
     assert_eq!(again.body["error"]["code"], "not_posted");
 
     let second = purchase(&fx, "10", "2000", "0").await;
-    assert_eq!(
-        transfer(&fx, &fx.main, &fx.branch, "4").await.status,
-        StatusCode::CREATED
-    );
+    let detail = |id: String| {
+        let (a, admin) = (&fx.a, fx.admin.clone());
+        async move { a.get(&format!("/purchases/{id}"), &admin).await.body }
+    };
+    assert_eq!(detail(id(&second)).await["reversal_block"], Value::Null);
+    let moved = transfer(&fx, &fx.main, &fx.branch, "4").await;
+    assert_eq!(moved.status, StatusCode::CREATED);
+    assert_eq!(detail(id(&second)).await["reversal_block"], "stock_used");
+    let tr =
+        fx.a.get(&format!("/transfers/{}", id(&moved.body)), &fx.admin)
+            .await;
+    assert_eq!(tr.body["reversal_block"], Value::Null);
     let blocked =
         fx.a.post(
             &format!("/purchases/{}/reverse", id(&second)),
@@ -386,6 +392,13 @@ async fn reversing_a_transfer_moves_stock_back_unless_it_was_used(pool: PgPool) 
 
     let no_reason = reverse(&out.body, " ").await;
     assert_eq!(no_reason.status, StatusCode::UNPROCESSABLE_ENTITY);
+    let block = |t: &Value| {
+        let path = format!("/transfers/{}", id(t));
+        let (a, admin) = (&fx.a, fx.admin.clone());
+        async move { a.get(&path, &admin).await.body["reversal_block"].clone() }
+    };
+    assert_eq!(block(&out.body).await, "stock_used");
+    assert_eq!(block(&back.body).await, Value::Null);
     let blocked = reverse(&out.body, "wrong store").await;
     assert_eq!(blocked.status, StatusCode::CONFLICT, "{:?}", blocked.body);
     assert_eq!(blocked.body["error"]["code"], "insufficient_stock");
@@ -561,15 +574,32 @@ async fn adjustments_need_admin_reason_and_available_stock(pool: PgPool) {
 async fn store_with_stock_cannot_be_deactivated(pool: PgPool) {
     let fx = setup(pool).await;
     purchase(&fx, "1", "2000", "0").await;
-    let res =
-        fx.a.patch(
-            &format!("/stores/{}", fx.main),
-            &fx.admin,
-            json!({ "is_active": false }),
-        )
-        .await;
+    let deactivate = |store: String| {
+        let a = &fx.a;
+        let admin = fx.admin.clone();
+        async move {
+            a.patch(
+                &format!("/stores/{store}"),
+                &admin,
+                json!({ "is_active": false }),
+            )
+            .await
+        }
+    };
+    let main = deactivate(fx.main.clone()).await;
+    assert_eq!(main.status, StatusCode::CONFLICT);
+    assert_eq!(main.body["error"]["code"], "main_store_locked");
+    assert_eq!(
+        transfer(&fx, &fx.main, &fx.branch, "1").await.status,
+        StatusCode::CREATED
+    );
+    let res = deactivate(fx.branch.clone()).await;
     assert_eq!(res.status, StatusCode::CONFLICT);
     assert_eq!(res.body["error"]["code"], "store_has_stock");
+    assert_eq!(
+        transfer(&fx, &fx.branch, &fx.main, "1").await.status,
+        StatusCode::CREATED
+    );
     let ok =
         fx.a.patch(
             &format!("/stores/{}", fx.branch),

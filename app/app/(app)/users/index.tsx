@@ -2,22 +2,23 @@ import { useRouter } from 'expo-router';
 import { useState } from 'react';
 
 import { qs, type Role } from '../../../src/api/client';
-import { useList } from '../../../src/api/hooks';
+import { useList, useSearchTerm } from '../../../src/api/hooks';
 import type { User } from '../../../src/api/types';
 import { dateTime } from '../../../src/format';
 import { useI18n } from '../../../src/i18n';
 import { Badge, ListBody, Pager, Row, Segmented } from '../../../src/ui/data';
 import { Button, Field, Screen } from '../../../src/ui/kit';
 
-const ROLES: Role[] = ['ADMIN', 'STORE_MANAGER', 'MARKETER', 'CUSTOMER'];
+const ROLES: Role[] = ['ADMIN', 'STORE_MANAGER', 'MARKETER'];
 
 export default function UsersScreen() {
   const { t } = useI18n();
   const router = useRouter();
   const [q, setQ] = useState('');
+  const search = useSearchTerm(q);
   const [role, setRole] = useState<Role | ''>('');
   const [page, setPage] = useState(1);
-  const list = useList<User>(`/users${qs({ q: q.trim(), role, page, per_page: 25 })}`);
+  const list = useList<User>(`/users${qs({ q: search, role, page, per_page: 25 })}`);
   return (
     <Screen title={t.users.title} actions={<Button label={t.users.new} onPress={() => router.push('/users/new')} />}>
       <Field
@@ -47,8 +48,8 @@ export default function UsersScreen() {
             subtitle={[t.roles[u.role], u.email ?? u.username, u.last_login_at ? `${t.users.lastLogin} ${dateTime(u.last_login_at)}` : null].filter(Boolean).join(' · ')}
             badge={
               !u.is_active ? (
-                <Badge label={t.common.inactive} />
-              ) : !u.login_enabled && u.role !== 'CUSTOMER' ? (
+                <Badge label={t.users.inactive} />
+              ) : !u.login_enabled ? (
                 <Badge label={t.users.pending} tone="warning" />
               ) : null
             }

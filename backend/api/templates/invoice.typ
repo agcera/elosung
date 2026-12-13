@@ -17,7 +17,7 @@
     qty: "Ingano",
     price: "Igiciro",
     total: "Igiteranyo",
-    subtotal: "Igiteranyo mbere ya gabanyirizwa",
+    subtotal: "Igiteranyo mbere y'igabanyirizwa",
     discount: "Igabanyirizwa",
     grand: "Igiteranyo cyose",
     paid: "Byishyuwe",

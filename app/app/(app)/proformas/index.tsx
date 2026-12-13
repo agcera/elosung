@@ -2,10 +2,10 @@ import { useRouter } from 'expo-router';
 import { useState } from 'react';
 
 import { qs } from '../../../src/api/client';
-import { useList } from '../../../src/api/hooks';
+import { useList, useSearchTerm } from '../../../src/api/hooks';
 import type { ProformaStatus, ProformaSummary } from '../../../src/api/types';
 import { useUser } from '../../../src/auth/AuthProvider';
-import { date, money } from '../../../src/format';
+import { date, moneyShort } from '../../../src/format';
 import { useI18n } from '../../../src/i18n';
 import { Badge, ListBody, Pager, Row, Segmented, statusTone } from '../../../src/ui/data';
 import { Button, Field, Screen } from '../../../src/ui/kit';
@@ -17,9 +17,10 @@ export default function ProformasScreen() {
   const user = useUser();
   const router = useRouter();
   const [q, setQ] = useState('');
+  const search = useSearchTerm(q);
   const [status, setStatus] = useState<ProformaStatus | ''>('');
   const [page, setPage] = useState(1);
-  const list = useList<ProformaSummary>(`/proformas${qs({ q: q.trim(), status, page, per_page: 25 })}`);
+  const list = useList<ProformaSummary>(`/proformas${qs({ q: search, status, page, per_page: 25 })}`);
 
   return (
     <Screen
@@ -53,7 +54,7 @@ export default function ProformasScreen() {
             key={p.id}
             title={`${p.number} · ${p.company_name || p.customer_name}`}
             subtitle={[date(p.issued_at), user.role === 'MARKETER' ? null : p.marketer_name].filter(Boolean).join(' · ')}
-            value={money(p.total)}
+            value={moneyShort(p.total)}
             badge={<Badge label={t.status[p.status]} tone={statusTone(p.status)} />}
             onPress={() => router.push(`/proformas/${p.id}`)}
           />

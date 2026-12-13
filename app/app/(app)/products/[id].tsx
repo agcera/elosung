@@ -8,8 +8,8 @@ import { useUser } from '../../../src/auth/AuthProvider';
 import { dateTime, money, qty } from '../../../src/format';
 import { fill, useI18n } from '../../../src/i18n';
 import { color, type } from '../../../src/theme';
-import { ActionError, Badge, Check, ErrorRetry, KV, Row, Section, Segmented } from '../../../src/ui/data';
-import { dec, isDecimal, localName, NumField } from '../../../src/ui/form';
+import { ActionError, Badge, Check, ErrorRetry, KV, Row, Section } from '../../../src/ui/data';
+import { dec, isDecimal, localName, NumField, SelectField } from '../../../src/ui/form';
 import { Banner, Button, Field, Screen } from '../../../src/ui/kit';
 import { ProductImageEditor, ProductPhoto } from '../../../src/ui/ProductImage';
 
@@ -158,14 +158,14 @@ function ProductForm({ product }: { product?: Product }) {
       {categories.isPending ? (
         <ActivityIndicator color={color.brand} />
       ) : (
-        <Segmented
+        <SelectField
           label={t.products.category}
           value={f.category_id}
           options={(categories.data ?? []).filter((c) => c.is_active || c.id === f.category_id).map((c) => ({ value: c.id, label: localName(lang, c) }))}
           onChange={set('category_id')}
+          error={tried && !f.category_id ? t.common.required : null}
         />
       )}
-      {tried && !f.category_id ? <Text style={[type.small, { color: color.danger }]}>{t.common.required}</Text> : null}
       <Field label={t.products.sku} value={f.sku} onChangeText={set('sku')} autoCapitalize="characters" error={req(f.sku)} />
       <Field label={fill(t.common.optional, { label: t.products.barcode })} value={f.barcode} onChangeText={set('barcode')} />
       <Field label={t.products.nameEn} value={f.name_en} onChangeText={set('name_en')} error={req(f.name_en)} />

@@ -607,3 +607,46 @@ async fn language_preference_is_saved(pool: PgPool) {
         .await;
     assert_eq!(bad.status, StatusCode::UNPROCESSABLE_ENTITY);
 }
+
+#[sqlx::test(migrator = "elosung_api::MIGRATOR")]
+async fn link_account_names_the_account_without_using_the_link(pool: PgPool) {
+    let a = app(pool);
+    let link = users::bootstrap_admin(&a.state, ADMIN_EMAIL, "First")
+        .await
+        .unwrap();
+    let token = token_from_link(&link);
+    let ask = |purpose: &'static str| {
+        let (a, token) = (&a, token.clone());
+        async move {
+            a.call(
+                "POST",
+                "/auth/link-account",
+                None,
+                Some(json!({ "token": token, "purpose": purpose })),
+                &[],
+            )
+            .await
+        }
+    };
+    let res = ask("activate").await;
+    assert_eq!(res.status, StatusCode::OK, "{:?}", res.body);
+    assert_eq!(res.body["account"], ADMIN_EMAIL);
+    assert_eq!(ask("reset").await.body["error"]["code"], "token_invalid");
+    assert_eq!(ask("other").await.body["error"]["code"], "invalid_purpose");
+
+    let set = a
+        .call(
+            "POST",
+            "/auth/activate",
+            None,
+            Some(json!({ "token": token, "password": ADMIN_PW })),
+            &[],
+        )
+        .await;
+    assert_eq!(
+        set.status,
+        StatusCode::NO_CONTENT,
+        "the lookup must not use up the link"
+    );
+    assert_eq!(ask("activate").await.body["error"]["code"], "token_invalid");
+}

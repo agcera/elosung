@@ -90,6 +90,13 @@ export async function pick(label: string, rowTitle: string | RegExp) {
   await fireEvent.press(await screen.findByText(rowTitle));
 }
 
+/** Chooses a YYYY-MM-DD date in the platform date picker labelled `label`. */
+export async function pickDate(label: string, value: string) {
+  const [y, m, d] = value.split('-').map(Number);
+  const timestamp = new Date(y, m - 1, d).getTime();
+  await fireEvent(screen.getByLabelText(label), 'onChange', { type: 'set', nativeEvent: { timestamp, utcOffset: 0 } });
+}
+
 export async function type(label: string, text: string) {
   await fireEvent.changeText(screen.getByLabelText(label), text);
 }

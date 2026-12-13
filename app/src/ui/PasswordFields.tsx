@@ -31,7 +31,9 @@ export function PasswordFields({
         label={t.auth.newPassword}
         value={value}
         onChangeText={onChange}
-        secureTextEntry={!visible}
+        password
+        shown={visible}
+        onShownChange={setVisible}
         autoCapitalize="none"
         autoComplete="new-password"
         textContentType="newPassword"
@@ -46,7 +48,9 @@ export function PasswordFields({
         label={t.auth.confirmPassword}
         value={confirm}
         onChangeText={onConfirm}
-        secureTextEntry={!visible}
+        password
+        shown={visible}
+        onShownChange={setVisible}
         autoCapitalize="none"
         autoComplete="new-password"
         textContentType="newPassword"

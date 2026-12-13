@@ -4,7 +4,8 @@ import { ActivityIndicator } from 'react-native';
 
 import { useAction, useApi } from '../../../src/api/hooks';
 import type { Customer, Statement } from '../../../src/api/types';
-import { date, money } from '../../../src/format';
+import { useUser } from '../../../src/auth/AuthProvider';
+import { date, moneyShort } from '../../../src/format';
 import { fill, useI18n } from '../../../src/i18n';
 import { color } from '../../../src/theme';
 import { blankCustomer, customerBody, CustomerFieldsView, customerValid, fromCustomer, type CustomerFields } from '../../../src/ui/CustomerForm';
@@ -15,8 +16,10 @@ export default function CustomerScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const isNew = id === 'new';
   const { t } = useI18n();
+  const user = useUser();
   const customer = useApi<Customer>(isNew ? null : `/customers/${id}`);
   const c = customer.data;
+  const readOnly = user.role === 'MARKETER';
 
   if (!isNew && !c) {
     return (
@@ -27,8 +30,23 @@ export default function CustomerScreen() {
   }
   return (
     <Screen title={c?.company_name || c?.full_name || t.customers.new} back="/customers">
-      {c ? <CustomerStatement customer={c} /> : null}
-      <CustomerEditor key={c?.id ?? 'new'} customer={c} />
+      {readOnly ? (
+        c ? (
+          <Section>
+            <KV label={t.customers.fullName} value={c.full_name} />
+            {c.company_name ? <KV label={t.customers.company} value={c.company_name} /> : null}
+            <KV label={t.customers.phone} value={c.phone} />
+            {c.email ? <KV label={t.customers.email} value={c.email} /> : null}
+            {c.tin ? <KV label={t.customers.tin} value={c.tin} /> : null}
+            {c.location ? <KV label={t.customers.location} value={c.location} /> : null}
+          </Section>
+        ) : null
+      ) : (
+        <>
+          {c ? <CustomerStatement customer={c} /> : null}
+          <CustomerEditor key={c?.id ?? 'new'} customer={c} />
+        </>
+      )}
     </Screen>
   );
 }
@@ -81,15 +99,15 @@ function CustomerStatement({ customer: c }: { customer: Customer }) {
       <Section title={t.customers.statement}>
         {s ? (
           <>
-            <KV label={t.customers.debt} value={money(s.debt)} strong />
+            <KV label={t.customers.debt} value={moneyShort(s.debt)} strong />
             {s.invoices.length ? (
               s.invoices.map((i) => (
                 <Row
                   key={i.sale_id}
                   title={i.number}
                   subtitle={`${date(i.posted_at)} · ${fill(t.customers.days, { days: i.age_days })}`}
-                  value={money(i.balance)}
-                  detail={`${t.common.total} ${money(i.total)}`}
+                  value={moneyShort(i.balance)}
+                  detail={`${t.common.total} ${moneyShort(i.total)}`}
                   badge={<Badge label={t.status[i.payment_state as 'UNPAID'] ?? i.payment_state} tone={statusTone(i.payment_state)} />}
                   onPress={() => router.push(`/sales/${i.sale_id}`)}
                 />

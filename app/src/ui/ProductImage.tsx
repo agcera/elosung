@@ -10,7 +10,7 @@ import { ActionError } from './data';
 import { Icon } from './icons';
 import { Banner, Button } from './kit';
 
-export const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
+export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 
 export function productImageUrl(productId: string, imageKey: string): string {
   return `${API_URL}/public/products/${productId}/image?v=${imageKey}`;

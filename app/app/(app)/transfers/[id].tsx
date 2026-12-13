@@ -9,9 +9,9 @@ import type { Transfer } from '../../../src/api/types';
 import { dateTime, qty } from '../../../src/format';
 import { useI18n } from '../../../src/i18n';
 import { color } from '../../../src/theme';
-import { Badge, ErrorRetry, KV, ReasonDialog, Row, Section, statusTone, Toolbar } from '../../../src/ui/data';
+import { Badge, ErrorRetry, KV, ReasonDialog, ReverseButton, Row, Section, statusTone, Toolbar } from '../../../src/ui/data';
 import { localName } from '../../../src/ui/form';
-import { Button, Screen } from '../../../src/ui/kit';
+import { Screen } from '../../../src/ui/kit';
 
 export default function TransferScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -49,7 +49,7 @@ export default function TransferScreen() {
       {canSeeAttachments(user, [x.from_store_id, x.to_store_id]) ? <Attachments owner="transfers" id={x.id} /> : null}
       {admin && x.status === 'POSTED' ? (
         <Toolbar>
-          <Button variant="danger" label={t.transfers.reverse} onPress={() => setReversing(true)} />
+          <ReverseButton label={t.transfers.reverse} blocked={x.reversal_block ? t.transfers.reverseBlocked : null} onPress={() => setReversing(true)} />
         </Toolbar>
       ) : null}
       <ReasonDialog

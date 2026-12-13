@@ -219,6 +219,16 @@ export function Segmented<V extends string>({
   );
 }
 
+/** A reverse/void button that is greyed out, with the reason shown, when the action would be refused. */
+export function ReverseButton({ label, blocked, onPress }: { label: string; blocked?: string | null; onPress: () => void }) {
+  return (
+    <View style={{ gap: space.xs, maxWidth: 360 }}>
+      <Button variant="danger" label={label} onPress={onPress} disabled={!!blocked} />
+      {blocked ? <Text style={[type.small, { color: color.muted }]}>{blocked}</Text> : null}
+    </View>
+  );
+}
+
 export function Check({ label, value, onChange }: { label: string; value: boolean; onChange: (v: boolean) => void }) {
   return (
     <Pressable

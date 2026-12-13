@@ -2,7 +2,7 @@ import { ActivityIndicator, Text, View } from 'react-native';
 
 import { useApi, useOnline, type Dashboard } from '../../src/api/hooks';
 import { useUser } from '../../src/auth/AuthProvider';
-import { dateTime, money } from '../../src/format';
+import { dateTime, money, moneyShort, qty, qtyShort } from '../../src/format';
 import { fill, useI18n } from '../../src/i18n';
 import { color, space, type } from '../../src/theme';
 import { Banner, Button, Screen, Stat } from '../../src/ui/kit';
@@ -15,10 +15,10 @@ export default function DashboardScreen() {
   const d = q.data;
   const D = t.dashboard;
 
-  const stats: { label: string; value: string; detail?: string }[] = [];
+  const stats: { label: string; value: string; full: string; detail?: string }[] = [];
   if (d) {
     const add = (label: string, value: string | number | undefined, detail?: string, isMoney = true) => {
-      if (value !== undefined) stats.push({ label, value: isMoney ? money(value) : String(value), detail });
+      if (value !== undefined) stats.push({ label, value: isMoney ? moneyShort(value) : qtyShort(value), full: isMoney ? money(value) : qty(value), detail });
     };
     add(D.salesToday, d.sales_today, d.invoices_today !== undefined ? fill(D.invoicesToday, { count: d.invoices_today }) : undefined);
     add(D.salesMonth, d.sales_month);

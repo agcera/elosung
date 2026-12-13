@@ -42,6 +42,8 @@ Run `make` to list the shortcuts in the root `Makefile` (`make up`, `make api`, 
    make api
    ```
 
+   To rebuild and restart on every backend change, install `watchexec` once (`cargo install --locked watchexec-cli@2.9.1`) and run `make api-watch` instead.
+
    Health check: `GET http://localhost:8080/api/v1/health`. Further staff accounts are created by an admin in the app; each receives an activation email.
 5. Run the app:
 

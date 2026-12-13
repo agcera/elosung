@@ -12,7 +12,7 @@ COMPOSE_PROD = docker compose -f deploy/docker-compose.prod.yml --env-file deplo
 TEST_DATABASE_URL ?= $(MIGRATION_DATABASE_URL)
 
 .DEFAULT_GOAL := help
-.PHONY: help install up down logs api migrate db-reset seed-dev seed-prod web test test-backend test-app e2e e2e-browser \
+.PHONY: help install up down logs api api-watch migrate db-reset seed-dev seed-prod web test test-backend test-app e2e e2e-browser \
 	lint fmt coverage audit check prod-config prod-up prod-down prod-seed
 
 help:
@@ -23,6 +23,7 @@ help:
 	@echo Run
 	@echo - make install - install app packages
 	@echo - make api - run the API and apply migrations
+	@echo - make api-watch - same, restarting on backend changes, needs watchexec
 	@echo - make migrate - apply migrations only
 	@echo - make db-reset - erase the local database and re-apply migrations, development only
 	@echo - make seed-dev - company data plus sample data, empty database only
@@ -60,6 +61,10 @@ logs:
 api: export RUN_MIGRATIONS = true
 api:
 	cd backend && cargo run
+
+api-watch: export RUN_MIGRATIONS = true
+api-watch:
+	cd backend && watchexec --restart --watch api/src --watch migrations --watch seeds --exts rs,sql,json -- cargo run
 
 migrate:
 	cd backend && cargo run -- migrate

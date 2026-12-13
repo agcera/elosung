@@ -5,7 +5,7 @@ import { qs } from '../../../src/api/client';
 import { useList } from '../../../src/api/hooks';
 import type { TransferSummary } from '../../../src/api/types';
 import { useUser } from '../../../src/auth/AuthProvider';
-import { dateTime, qty } from '../../../src/format';
+import { dateTime, qtyShort } from '../../../src/format';
 import { useI18n } from '../../../src/i18n';
 import { Badge, ListBody, Pager, Row, statusTone } from '../../../src/ui/data';
 import { StoreSelect } from '../../../src/ui/form';
@@ -39,7 +39,7 @@ export default function TransfersScreen() {
             key={x.id}
             title={`${x.number} · ${x.from_store_name} → ${x.to_store_name}`}
             subtitle={dateTime(x.posted_at)}
-            value={qty(x.total_qty)}
+            value={qtyShort(x.total_qty)}
             badge={x.status !== 'POSTED' ? <Badge label={t.status[x.status]} tone={statusTone(x.status)} /> : null}
             onPress={() => router.push(`/transfers/${x.id}`)}
           />

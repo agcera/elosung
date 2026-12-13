@@ -35,6 +35,7 @@ pub fn router() -> Router<AppState> {
         .route("/reports/marketing", get(marketing))
         .route("/reports/stores", get(stores))
         .route("/dashboard", get(dashboard))
+        .route("/nav-counts", get(nav_counts))
 }
 
 const STAFF: &[Role] = &[Role::Admin, Role::StoreManager];
@@ -659,7 +660,7 @@ async fn stock(
         col("product", "Product", "Igicuruzwa", Kind::Text),
         col("unit", "Unit", "Igipimo", Kind::Text),
         col("quantity", "On hand", "Ibihari", Kind::Qty),
-        col("min_stock", "Minimum", "Ntarengwa", Kind::Qty),
+        col("min_stock", "Minimum", "Umubare muto ukenewe", Kind::Qty),
         col("status", "Status", "Uko bihagaze", Kind::Text),
     ];
     if user.is_admin() {
@@ -815,6 +816,82 @@ impl Dashboard {
     }
 }
 
+async fn low_stock_count(db: &sqlx::PgPool, store: Option<Uuid>) -> ApiResult<i64> {
+    Ok(sqlx::query_scalar(
+        "SELECT count(*) FROM (
+             SELECT p.id FROM products p
+               LEFT JOIN batches b ON b.product_id = p.id
+               LEFT JOIN store_stock ss ON ss.batch_id = b.id AND ($1::uuid IS NULL OR ss.store_id = $1)
+              WHERE p.is_active AND p.min_stock > 0
+              GROUP BY p.id HAVING coalesce(sum(ss.quantity), 0) < min(p.min_stock)) x",
+    )
+    .bind(store)
+    .fetch_one(db)
+    .await?)
+}
+
+async fn draft_sale_count(db: &sqlx::PgPool, store: Option<Uuid>) -> ApiResult<i64> {
+    Ok(sqlx::query_scalar(
+        "SELECT count(*) FROM sales WHERE status = 'DRAFT' AND ($1::uuid IS NULL OR store_id = $1)",
+    )
+    .bind(store)
+    .fetch_one(db)
+    .await?)
+}
+
+async fn pending_discount_count(db: &sqlx::PgPool, store: Option<Uuid>) -> ApiResult<i64> {
+    Ok(sqlx::query_scalar(
+        "SELECT count(*) FROM discount_requests dr JOIN sales s ON s.id = dr.sale_id
+          WHERE dr.status = 'PENDING' AND ($1::uuid IS NULL OR s.store_id = $1)",
+    )
+    .bind(store)
+    .fetch_one(db)
+    .await?)
+}
+
+/// Things waiting for the signed-in user, keyed by app route, for menu badges.
+/// Only non-zero counts are included.
+async fn nav_counts(
+    State(state): State<AppState>,
+    user: AuthUser,
+) -> ApiResult<Json<std::collections::BTreeMap<&'static str, i64>>> {
+    let db = &state.db;
+    let mut out = std::collections::BTreeMap::new();
+    match user.role {
+        Role::Admin | Role::StoreManager => {
+            let store = user.store_filter(None)?;
+            out.insert("sales", draft_sale_count(db, store).await?);
+            out.insert("stock", low_stock_count(db, store).await?);
+            if user.is_admin() {
+                out.insert("discounts", pending_discount_count(db, None).await?);
+            }
+        }
+        Role::Marketer | Role::Customer => {}
+    }
+    if matches!(user.role, Role::Admin | Role::Marketer) {
+        out.insert(
+            "quote-requests",
+            sqlx::query_scalar("SELECT count(*) FROM quote_requests WHERE status = 'NEW'")
+                .fetch_one(db)
+                .await?,
+        );
+    }
+    if user.role == Role::Customer {
+        out.insert(
+            "invoices",
+            sqlx::query_scalar(
+                "SELECT count(*) FROM customers c JOIN invoice_balances ib ON ib.customer_id = c.id
+                  WHERE c.user_id = $1 AND ib.balance > 0",
+            )
+            .bind(user.id)
+            .fetch_one(db)
+            .await?,
+        );
+    }
+    out.retain(|_, n| *n > 0);
+    Ok(Json(out))
+}
+
 async fn dashboard(State(state): State<AppState>, user: AuthUser) -> ApiResult<Json<Dashboard>> {
     let today = kigali_today();
     let month = today.with_day(1).expect("first of month");
@@ -877,34 +954,9 @@ async fn dashboard(State(state): State<AppState>, user: AuthUser) -> ApiResult<J
                     .fetch_one(db)
                     .await?,
             );
-            d.low_stock_products = Some(
-                sqlx::query_scalar(
-                    "SELECT count(*) FROM (
-                         SELECT p.id FROM products p
-                           LEFT JOIN batches b ON b.product_id = p.id
-                           LEFT JOIN store_stock ss ON ss.batch_id = b.id AND ($1::uuid IS NULL OR ss.store_id = $1)
-                          WHERE p.is_active AND p.min_stock > 0
-                          GROUP BY p.id HAVING coalesce(sum(ss.quantity), 0) < min(p.min_stock)) x",
-                )
-                .bind(store)
-                .fetch_one(db)
-                .await?,
-            );
-            d.draft_sales = Some(
-                sqlx::query_scalar("SELECT count(*) FROM sales WHERE status = 'DRAFT' AND ($1::uuid IS NULL OR store_id = $1)")
-                    .bind(store)
-                    .fetch_one(db)
-                    .await?,
-            );
-            d.pending_discounts = Some(
-                sqlx::query_scalar(
-                    "SELECT count(*) FROM discount_requests dr JOIN sales s ON s.id = dr.sale_id
-                      WHERE dr.status = 'PENDING' AND ($1::uuid IS NULL OR s.store_id = $1)",
-                )
-                .bind(store)
-                .fetch_one(db)
-                .await?,
-            );
+            d.low_stock_products = Some(low_stock_count(db, store).await?);
+            d.draft_sales = Some(draft_sale_count(db, store).await?);
+            d.pending_discounts = Some(pending_discount_count(db, store).await?);
         }
         Role::Marketer => {
             let (month_count, open, converted): (i64, i64, i64) = sqlx::query_as(
@@ -1003,7 +1055,7 @@ async fn proformas(
         "status" => (
             "initcap(replace(ps.status, '_', ' '))",
             "",
-            col("status", "Status", "Imimerere", Kind::Text),
+            col("status", "Status", "Uko bihagaze", Kind::Text),
         ),
         "customer" => (
             "coalesce(c.company_name || ' — ', '') || c.full_name",
@@ -1056,7 +1108,7 @@ async fn marketing(
         col("issued", "Proformas issued", "Proforma zatanzwe", Kind::Int),
         col("any_converted", "With a sale", "Zaguzwe", Kind::Int),
         col("fully_converted", "Fully sold", "Zaguzwe zose", Kind::Int),
-        col("conversion_pct", "Conversion %", "Igipimo %", Kind::Qty),
+        col("conversion_pct", "Conversion %", "Izaguzwe %", Kind::Qty),
         col("qty", "Quantity sold", "Ingano yagurishijwe", Kind::Qty),
         col("revenue", "Revenue", "Amafaranga yinjiye", Kind::Money),
     ];

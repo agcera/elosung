@@ -1,4 +1,4 @@
-import { Redirect, Slot, usePathname, useRouter } from 'expo-router';
+import { Link, Redirect, Slot, usePathname, useRouter } from 'expo-router';
 import { Tabs } from 'expo-router/js-tabs';
 import { ActivityIndicator, Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -12,6 +12,7 @@ import { Icon } from '../../src/ui/icons';
 import { Centered } from '../../src/ui/kit';
 import { useLayoutKind } from '../../src/ui/layout';
 import { Logo, LogoMark } from '../../src/ui/Logo';
+import { CountBadge, countLabel, useNavCounts } from '../../src/ui/NavCount';
 
 const ALL_ROUTES: RouteName[] = [...NAV.map((n) => n.route), MORE.route];
 
@@ -43,6 +44,9 @@ function PhoneTabs() {
   const role = auth.status === 'signedIn' ? auth.user.role : 'CUSTOMER';
   const { tabs, more } = phoneTabs(role);
   const shown = more.length ? [...tabs, MORE] : tabs;
+  const counts = useNavCounts();
+  const countFor = (route: RouteName) =>
+    route === 'more' ? more.reduce((sum, n) => sum + (counts[n.route] ?? 0), 0) : (counts[route] ?? 0);
   const hidden = ALL_ROUTES.filter((r) => !shown.some((n) => n.route === r));
   return (
     <Tabs
@@ -60,6 +64,8 @@ function PhoneTabs() {
           options={{
             title: item.label(t),
             tabBarIcon: ({ color: c }) => <Icon name={item.icon} color={String(c)} />,
+            tabBarBadge: countFor(item.route) ? countLabel(countFor(item.route)) : undefined,
+            tabBarBadgeStyle: { backgroundColor: color.danger, color: '#FFFFFF' },
           }}
         />
       ))}
@@ -76,6 +82,7 @@ function SidebarShell({ compact }: { compact: boolean }) {
   const auth = useAuth();
   const pathname = usePathname();
   const router = useRouter();
+  const counts = useNavCounts();
   if (auth.status !== 'signedIn') return null;
   const items = navFor(auth.user.role);
 
@@ -91,7 +98,11 @@ function SidebarShell({ compact }: { compact: boolean }) {
         }}
       >
         <View style={{ padding: space.lg, alignItems: compact ? 'center' : 'flex-start' }}>
-          {compact ? <LogoMark size={36} /> : <Logo size={30} />}
+          <Link href="/" asChild>
+            <Pressable accessibilityRole="link" accessibilityLabel={t.site.home}>
+              {compact ? <LogoMark size={36} /> : <Logo size={30} />}
+            </Pressable>
+          </Link>
         </View>
         <ScrollView accessibilityRole="menu" contentContainerStyle={{ gap: space.xs, paddingHorizontal: space.sm, paddingBottom: space.lg }}>
           {items.map((item) => {
@@ -113,13 +124,25 @@ function SidebarShell({ compact }: { compact: boolean }) {
                     backgroundColor: active ? color.brandTint : pressed ? color.canvas : 'transparent',
                   })}
                 >
-                  <Icon name={item.icon} color={tint} />
+                  <View>
+                    <Icon name={item.icon} color={tint} />
+                    {compact && counts[item.route] ? (
+                      <View style={{ position: 'absolute', top: -8, right: -14 }}>
+                        <CountBadge count={counts[item.route]} />
+                      </View>
+                    ) : null}
+                  </View>
                   <Text
                     numberOfLines={2}
-                    style={[compact ? type.small : type.label, { color: active ? color.brandDark : color.text, textAlign: compact ? 'center' : 'left' }]}
+                    style={[
+                      compact ? type.small : type.label,
+                      { color: active ? color.brandDark : color.text, textAlign: compact ? 'center' : 'left' },
+                      compact ? null : { flex: 1 },
+                    ]}
                   >
                     {item.label(t)}
                   </Text>
+                  {!compact ? <CountBadge count={counts[item.route]} /> : null}
                 </Pressable>
             );
           })}

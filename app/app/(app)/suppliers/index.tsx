@@ -2,7 +2,7 @@ import { useRouter } from 'expo-router';
 import { useState } from 'react';
 
 import { qs } from '../../../src/api/client';
-import { useList } from '../../../src/api/hooks';
+import { useList, useSearchTerm } from '../../../src/api/hooks';
 import type { Supplier } from '../../../src/api/types';
 import { useI18n } from '../../../src/i18n';
 import { Badge, Check, ListBody, Pager, Row } from '../../../src/ui/data';
@@ -12,9 +12,10 @@ export default function SuppliersScreen() {
   const { t } = useI18n();
   const router = useRouter();
   const [q, setQ] = useState('');
+  const search = useSearchTerm(q);
   const [inactive, setInactive] = useState(false);
   const [page, setPage] = useState(1);
-  const list = useList<Supplier>(`/suppliers${qs({ q: q.trim(), include_inactive: inactive || undefined, page, per_page: 25 })}`);
+  const list = useList<Supplier>(`/suppliers${qs({ q: search, include_inactive: inactive || undefined, page, per_page: 25 })}`);
   return (
     <Screen title={t.suppliers.title} actions={<Button label={t.suppliers.new} onPress={() => router.push('/suppliers/new')} />}>
       <Field

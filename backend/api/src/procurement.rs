@@ -277,6 +277,9 @@ pub struct PurchaseDto {
     #[serde(flatten)]
     pub summary: PurchaseSummary,
     pub items: Vec<BatchDto>,
+    /// Why reversing would be refused right now: `stock_used` when some received stock
+    /// has left the receiving store. `None` when it can be reversed or is not posted.
+    pub reversal_block: Option<&'static str>,
 }
 
 const SELECT_PURCHASE: &str = "
@@ -356,7 +359,20 @@ async fn load_purchase(conn: &mut sqlx::PgConnection, id: Uuid) -> ApiResult<Pur
     .bind(id)
     .fetch_all(&mut *conn)
     .await?;
-    Ok(PurchaseDto { summary, items })
+    let stock_used: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM purchases p JOIN batches b ON b.purchase_id = p.id
+                          LEFT JOIN store_stock ss ON ss.batch_id = b.id AND ss.store_id = p.store_id
+                         WHERE p.id = $1 AND p.status = 'POSTED'
+                           AND coalesce(ss.quantity, 0) < b.qty_received)",
+    )
+    .bind(id)
+    .fetch_one(&mut *conn)
+    .await?;
+    Ok(PurchaseDto {
+        summary,
+        items,
+        reversal_block: stock_used.then_some("stock_used"),
+    })
 }
 
 async fn get_purchase(

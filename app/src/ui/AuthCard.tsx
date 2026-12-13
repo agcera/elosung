@@ -1,14 +1,17 @@
 import { StatusBar } from 'expo-status-bar';
 import type { ReactNode } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, Text, View } from 'react-native';
+import { Link } from 'expo-router';
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { useI18n } from '../i18n';
 import { color, space, type } from '../theme';
 import { Logo } from './Logo';
 import { Card } from './kit';
 
 /** Centred card used by sign-in, activation and password reset on every layout. */
 export function AuthCard({ title, intro, children }: { title: string; intro?: string; children: ReactNode }) {
+  const { t } = useI18n();
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: color.brand }}>
       <StatusBar style="light" />
@@ -18,7 +21,11 @@ export function AuthCard({ title, intro, children }: { title: string; intro?: st
           keyboardShouldPersistTaps="handled"
         >
           <View style={{ alignItems: 'center' }}>
-            <Logo size={48} inverse />
+            <Link href="/" asChild>
+              <Pressable accessibilityRole="link" accessibilityLabel={t.site.home}>
+                <Logo size={48} inverse />
+              </Pressable>
+            </Link>
           </View>
           <Card style={{ width: '100%', maxWidth: 420, alignSelf: 'center', gap: space.lg }}>
             <Text style={[type.title, { color: color.ink }]} accessibilityRole="header">

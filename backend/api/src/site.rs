@@ -9,6 +9,8 @@ use axum::{
     routing::{get, post, put},
 };
 use chrono::{DateTime, Utc};
+use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader, Limits, imageops::FilterType};
+use image_webp::{ColorType, EncoderParams, WebPEncoder};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -24,7 +26,7 @@ use crate::{
     storage,
 };
 
-pub const MAX_IMAGE_BYTES: usize = 2 * 1024 * 1024;
+pub const MAX_IMAGE_BYTES: usize = 5 * 1024 * 1024;
 const QUOTE_HANDLERS: &[Role] = &[Role::Admin, Role::Marketer];
 
 pub fn router() -> Router<AppState> {
@@ -207,16 +209,52 @@ pub async fn save_settings(
 // Product images -----------------------------------------------------------------
 
 /// The image type, read from the file's first bytes rather than trusting the upload's header.
-fn sniff(bytes: &[u8]) -> Option<&'static str> {
+fn sniff(bytes: &[u8]) -> Option<ImageFormat> {
     if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
-        Some("image/jpeg")
+        Some(ImageFormat::Jpeg)
     } else if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
-        Some("image/png")
+        Some(ImageFormat::Png)
     } else if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
-        Some("image/webp")
+        Some(ImageFormat::WebP)
     } else {
         None
     }
+}
+
+/// Longest side of a stored product picture, in pixels.
+const MAX_IMAGE_SIDE: u32 = 1600;
+const WEBP_QUALITY: u8 = 80;
+
+/// Decodes the upload, applies its EXIF rotation, shrinks it to `MAX_IMAGE_SIDE` and
+/// re-encodes it as lossy WebP. Returns `None` when the bytes are not a readable image.
+fn to_webp(bytes: &[u8], format: ImageFormat) -> Option<Vec<u8>> {
+    let mut reader = ImageReader::with_format(std::io::Cursor::new(bytes), format);
+    let mut limits = Limits::default();
+    limits.max_image_width = Some(12_000);
+    limits.max_image_height = Some(12_000);
+    limits.max_alloc = Some(512 * 1024 * 1024);
+    reader.limits(limits);
+    let mut decoder = reader.into_decoder().ok()?;
+    let orientation = decoder.orientation().ok()?;
+    let mut img = DynamicImage::from_decoder(decoder).ok()?;
+    img.apply_orientation(orientation);
+    if img.width() > MAX_IMAGE_SIDE || img.height() > MAX_IMAGE_SIDE {
+        img = img.resize(MAX_IMAGE_SIDE, MAX_IMAGE_SIDE, FilterType::Lanczos3);
+    }
+    let (w, h) = (img.width(), img.height());
+    let (pixels, color) = if img.color().has_alpha() {
+        (img.into_rgba8().into_raw(), ColorType::Rgba8)
+    } else {
+        (img.into_rgb8().into_raw(), ColorType::Rgb8)
+    };
+    let mut out = Vec::new();
+    let mut encoder = WebPEncoder::new(&mut out);
+    let mut params = EncoderParams::default();
+    params.use_lossy = true;
+    params.lossy_quality = WEBP_QUALITY;
+    encoder.set_params(params);
+    encoder.encode(&pixels, w, h, color).ok()?;
+    Some(out)
 }
 
 async fn put_image(
@@ -230,16 +268,18 @@ async fn put_image(
         return Err(ApiError::validation(
             "invalid_image",
             "image",
-            "the image must be at most 2 MB",
+            "the image must be at most 5 MB",
         ));
     }
-    let Some(content_type) = sniff(&body) else {
-        return Err(ApiError::validation(
-            "invalid_image",
-            "image",
-            "use a JPEG, PNG or WebP image",
-        ));
-    };
+    let invalid =
+        || ApiError::validation("invalid_image", "image", "use a JPEG, PNG or WebP image");
+    let format = sniff(&body).ok_or_else(invalid)?;
+    let body = tokio::task::spawn_blocking(move || to_webp(&body, format))
+        .await
+        .map_err(|e| ApiError::Internal(e.into()))?
+        .ok_or_else(invalid)?;
+    let body = Bytes::from(body);
+    let content_type = "image/webp";
     let sha = hex::encode(Sha256::digest(&body));
     let key = format!("products/{id}/{sha}");
     let size = body.len() as i32;
@@ -612,7 +652,7 @@ async fn create_quote_request(
             })
             .collect();
         let text = format!(
-            "New quote request from the website.\n\nName: {name}\nPhone: {phone}\nEmail: {}\nCompany: {}\n\nProducts:\n{}\n\nMessage:\n{}\n\nOpen \"Quote requests\" in the app to follow up.",
+            "New quote request from the website.\n\nName: {name}\nPhone: {phone}\nEmail: {}\nCompany: {}\n\nProducts:\n{}\n\nMessage:\n{}\n\nFollow up in the app: {}/quote-requests",
             email.as_deref().unwrap_or("-"),
             company.as_deref().unwrap_or("-"),
             if lines.is_empty() {
@@ -621,6 +661,7 @@ async fn create_quote_request(
                 lines.join("\n")
             },
             message.as_deref().unwrap_or("-"),
+            state.config.app_base_url.trim_end_matches('/'),
         );
         crate::auth::routes::deliver(
             &state,

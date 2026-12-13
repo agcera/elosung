@@ -2,10 +2,10 @@ import { useRouter } from 'expo-router';
 import { useState } from 'react';
 
 import { qs } from '../../../src/api/client';
-import { useList } from '../../../src/api/hooks';
+import { useList, useSearchTerm } from '../../../src/api/hooks';
 import type { DebtRow, PaymentSummary } from '../../../src/api/types';
 import { useUser } from '../../../src/auth/AuthProvider';
-import { date, dateTime, money } from '../../../src/format';
+import { date, dateTime, moneyShort } from '../../../src/format';
 import { useI18n } from '../../../src/i18n';
 import { Badge, ListBody, Pager, Row, Segmented, statusTone } from '../../../src/ui/data';
 import { StoreSelect } from '../../../src/ui/form';
@@ -17,10 +17,11 @@ export default function PaymentsScreen() {
   const router = useRouter();
   const [view, setView] = useState<'payments' | 'debts'>('payments');
   const [q, setQ] = useState('');
+  const search = useSearchTerm(q);
   const [store, setStore] = useState('');
   const [page, setPage] = useState(1);
-  const payments = useList<PaymentSummary>(view === 'payments' ? `/payments${qs({ q: q.trim(), store_id: store, page, per_page: 25 })}` : null);
-  const debts = useList<DebtRow>(view === 'debts' ? `/debts${qs({ q: q.trim(), page, per_page: 25 })}` : null);
+  const payments = useList<PaymentSummary>(view === 'payments' ? `/payments${qs({ q: search, store_id: store, page, per_page: 25 })}` : null);
+  const debts = useList<DebtRow>(view === 'debts' ? `/debts${qs({ q: search, page, per_page: 25 })}` : null);
   const current = view === 'payments' ? payments : debts;
   const change = <T,>(fn: (v: T) => void) => (v: T) => {
     fn(v);
@@ -47,7 +48,7 @@ export default function PaymentsScreen() {
               key={p.id}
               title={`${p.number} · ${p.customer_name}`}
               subtitle={[dateTime(p.paid_at), t.methods[p.method], p.external_ref, p.store_name].filter(Boolean).join(' · ')}
-              value={money(p.amount)}
+              value={moneyShort(p.amount)}
               badge={p.status !== 'POSTED' ? <Badge label={t.status[p.status]} tone={statusTone(p.status)} /> : null}
               onPress={() => router.push(`/payments/${p.id}`)}
             />
@@ -62,7 +63,7 @@ export default function PaymentsScreen() {
               key={d.customer_id}
               title={d.company_name ? `${d.company_name} · ${d.full_name}` : d.full_name}
               subtitle={[d.phone, `${t.customers.openInvoices}: ${d.open_invoices}`, d.oldest_open ? date(d.oldest_open) : null].filter(Boolean).join(' · ')}
-              value={money(d.debt)}
+              value={moneyShort(d.debt)}
               onPress={() => router.push(`/customers/${d.customer_id}`)}
             />
           )}

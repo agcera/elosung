@@ -11,6 +11,8 @@ use sqlx::PgPool;
 
 /// `:name` tokens expand to a scenario row id; see `expand`.
 const CASES: &[(&str, &str)] = &[
+    ("the main store type, code and active state cannot change", "UPDATE stores SET is_active = false WHERE store_type = 'MAIN'"),
+    ("the main store type, code and active state cannot change", "UPDATE stores SET store_type = 'MAIN' WHERE store_type = 'BRANCH'"),
     ("an attachment can only be marked deleted, once", "UPDATE attachments SET file_name = 'other.pdf'"),
     // Roles checked inside triggers.
     ("price setter must be", "INSERT INTO product_prices (product_id, price, valid_from, set_by)

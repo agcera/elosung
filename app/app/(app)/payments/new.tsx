@@ -10,7 +10,7 @@ import { date, money } from '../../../src/format';
 import { fill, useI18n } from '../../../src/i18n';
 import { color, type } from '../../../src/theme';
 import { ActionError, Check, KV, Section, Segmented } from '../../../src/ui/data';
-import { dec, DateField, isDate, isDecimal, NumField, PickField, StoreSelect, today } from '../../../src/ui/form';
+import { dateProblem, dec, DateField, isDecimal, NumField, PickField, StoreSelect, today } from '../../../src/ui/form';
 import { Banner, Button, Field, Screen } from '../../../src/ui/kit';
 
 const METHODS: PaymentMethod[] = ['CASH', 'MOBILE_MONEY', 'BANK', 'CHEQUE'];
@@ -43,7 +43,7 @@ export default function NewPaymentScreen() {
 
   const submit = () => {
     setTried(true);
-    if (!customer || !amountOk || !isDate(paidOn) || (admin && !store) || !allocOk) return;
+    if (!customer || !amountOk || dateProblem(paidOn, undefined, today()) || (admin && !store) || !allocOk) return;
     record.mutate(
       {
         customer_id: customer.id,
@@ -103,7 +103,7 @@ export default function NewPaymentScreen() {
         {method !== 'CASH' ? (
           <Field label={fill(t.common.optional, { label: t.payments.reference })} hint={t.payments.referenceHint} value={reference} onChangeText={setReference} />
         ) : null}
-        <DateField label={t.payments.paidAt} value={paidOn} onChange={setPaidOn} />
+        <DateField label={t.payments.paidAt} value={paidOn} onChange={setPaidOn} max={today()} />
         {admin ? (
           <>
             <StoreSelect value={store} onChange={setStore} />

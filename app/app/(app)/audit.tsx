@@ -8,7 +8,7 @@ import { dateTime } from '../../src/format';
 import { useI18n } from '../../src/i18n';
 import { color, radius, space, type } from '../../src/theme';
 import { KV, ListBody, Pager, Row, Section, Segmented, Sheet } from '../../src/ui/data';
-import { DateField, isDate, PickField, today } from '../../src/ui/form';
+import { DateRange, PickField, rangeOk, today } from '../../src/ui/form';
 import { Button, Screen } from '../../src/ui/kit';
 import { changedFields } from '../../src/ui/audit';
 import { RoleGate } from '../../src/ui/SectionStack';
@@ -26,7 +26,7 @@ export default function AuditScreen() {
   const [page, setPage] = useState(1);
   const [open, setOpen] = useState<AuditEntry | null>(null);
   const list = useApi<Page<AuditEntry>>(
-    isDate(from) && isDate(to) ? `/audit${qs({ from, to, table, action, page, per_page: 25 })}` : null,
+    rangeOk(from, to) ? `/audit${qs({ from, to, table, action, page, per_page: 25 })}` : null,
   );
   const change = <T,>(fn: (v: T) => void) => (v: T) => {
     fn(v);
@@ -38,8 +38,7 @@ export default function AuditScreen() {
     <RoleGate route="audit">
       <Screen title={t.audit.title}>
         <Section>
-          <DateField label={t.common.from} value={from} onChange={change(setFrom)} />
-          <DateField label={t.common.to} value={to} onChange={change(setTo)} />
+          <DateRange from={from} to={to} onFrom={change(setFrom)} onTo={change(setTo)} />
           <PickField<string>
             label={t.audit.table}
             display={table || t.common.all}

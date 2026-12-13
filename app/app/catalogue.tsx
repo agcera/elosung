@@ -8,6 +8,7 @@ import { fill, useI18n } from '../src/i18n';
 import { Band, ProductGrid, PublicShell, useSite } from '../src/public/PublicShell';
 import { color, space, type } from '../src/theme';
 import { ErrorRetry, Pager, Segmented } from '../src/ui/data';
+import { SelectField } from '../src/ui/form';
 import { Field } from '../src/ui/kit';
 
 type Sort = 'popular' | 'name' | 'newest' | 'price_asc' | 'price_desc';
@@ -63,7 +64,7 @@ function CatalogueBody() {
       <View style={{ gap: space.md }}>
         <Field label={t.common.search} value={search} onChangeText={setSearch} placeholder={t.site.searchHint} autoCapitalize="none" />
         {site?.categories.length ? (
-          <Segmented<string>
+          <SelectField<string>
             label={t.products.category}
             value={category}
             options={[{ value: '', label: t.common.all }, ...site.categories.map((c) => ({ value: c.id, label: lang === 'rw' ? c.name_rw : c.name_en }))]}
