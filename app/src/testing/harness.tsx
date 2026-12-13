@@ -62,6 +62,7 @@ export function fakeApi(routes: Route[]): Call[] {
       status,
       text: async () => (reply.json === undefined ? '' : JSON.stringify(reply.json)),
       arrayBuffer: async () => new ArrayBuffer(0),
+      blob: async () => new Blob([reply.json === undefined ? '' : String(reply.json)], { type: 'application/pdf' }),
     } as Response;
   }) as unknown as typeof fetch;
   return calls;

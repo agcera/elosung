@@ -4,6 +4,7 @@ import { ActivityIndicator } from 'react-native';
 
 import { useAction, useApi } from '../../../src/api/hooks';
 import { useUser } from '../../../src/auth/AuthProvider';
+import { Attachments, canSeeAttachments } from '../../../src/ui/Attachments';
 import type { Transfer } from '../../../src/api/types';
 import { dateTime, qty } from '../../../src/format';
 import { useI18n } from '../../../src/i18n';
@@ -16,7 +17,8 @@ export default function TransferScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { t, lang } = useI18n();
   const transfer = useApi<Transfer>(`/transfers/${id}`);
-  const admin = useUser().role === 'ADMIN';
+  const user = useUser();
+  const admin = user.role === 'ADMIN';
   const reverse = useAction<{ reason: string }>('POST', `/transfers/${id}/reverse`);
   const [reversing, setReversing] = useState(false);
   const x = transfer.data;
@@ -44,6 +46,7 @@ export default function TransferScreen() {
           <Row key={i.batch_id} title={localName(lang, i)} subtitle={`${i.sku} · ${i.batch_no}`} value={qty(i.qty)} />
         ))}
       </Section>
+      {canSeeAttachments(user, [x.from_store_id, x.to_store_id]) ? <Attachments owner="transfers" id={x.id} /> : null}
       {admin && x.status === 'POSTED' ? (
         <Toolbar>
           <Button variant="danger" label={t.transfers.reverse} onPress={() => setReversing(true)} />

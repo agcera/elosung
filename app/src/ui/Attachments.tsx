@@ -1,0 +1,125 @@
+import * as DocumentPicker from 'expo-document-picker';
+import { useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
+import { ActivityIndicator, Text } from 'react-native';
+
+import { useUser } from '../auth/AuthProvider';
+import { api, qs } from '../api/client';
+import { saveFile } from '../api/files';
+import { useApi } from '../api/hooks';
+import { dateTime } from '../format';
+import { fill, useI18n } from '../i18n';
+import { color, type } from '../theme';
+import { ActionError, ErrorRetry, Row, Section, Sheet, Toolbar } from './data';
+import { Banner, Button } from './kit';
+
+export const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
+const TYPES = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'];
+
+export type AttachmentOwner = 'purchases' | 'transfers' | 'sales' | 'payments' | 'expenses';
+
+export type Attachment = {
+  id: string;
+  file_name: string;
+  content_type: string;
+  size_bytes: number;
+  uploaded_by_name: string;
+  uploaded_at: string;
+};
+
+class FileTooLarge extends Error {}
+
+/** Admins everywhere; store managers on documents of one of their stores. */
+export function canSeeAttachments(me: { role: string; store_id: string | null }, stores: string[]): boolean {
+  return me.role === 'ADMIN' || (me.role === 'STORE_MANAGER' && !!me.store_id && stores.includes(me.store_id));
+}
+
+function size(bytes: number): string {
+  return bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
+
+/** Files attached to a document: list, download, upload; admins can remove one from the list. */
+export function Attachments({ owner, id }: { owner: AttachmentOwner; id: string }) {
+  const { t } = useI18n();
+  const me = useUser();
+  const qc = useQueryClient();
+  const path = `/${owner}/${id}/attachments`;
+  const files = useApi<Attachment[]>(path);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const [tooLarge, setTooLarge] = useState(false);
+  const [removing, setRemoving] = useState<Attachment | null>(null);
+
+  async function run(work: () => Promise<unknown>) {
+    setBusy(true);
+    setError(null);
+    setTooLarge(false);
+    try {
+      await work();
+      await qc.invalidateQueries({ queryKey: [path] });
+    } catch (e) {
+      if (e instanceof FileTooLarge) setTooLarge(true);
+      else setError(e);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const add = () =>
+    run(async () => {
+      const picked = await DocumentPicker.getDocumentAsync({ type: TYPES, copyToCacheDirectory: true });
+      const asset = picked.canceled ? null : picked.assets[0];
+      if (!asset) return;
+      const blob = await (await fetch(asset.uri)).blob();
+      if (blob.size > MAX_ATTACHMENT_BYTES) throw new FileTooLarge();
+      await api(`${path}${qs({ file_name: asset.name })}`, {
+        method: 'POST',
+        body: blob,
+        headers: { 'Content-Type': asset.mimeType || blob.type || 'application/octet-stream' },
+      });
+    });
+
+  const download = (a: Attachment) => run(() => saveFile(`/attachments/${a.id}`, a.file_name, a.content_type));
+
+  const remove = (a: Attachment) =>
+    run(async () => {
+      await api(`/attachments/${a.id}`, { method: 'DELETE' });
+      setRemoving(null);
+    });
+
+  return (
+    <Section title={t.attachments.title} action={<Button variant="secondary" label={t.attachments.add} busy={busy} onPress={add} />}>
+      <Text style={[type.small, { color: color.muted }]}>{t.attachments.hint}</Text>
+      {files.isError ? (
+        <ErrorRetry error={files.error} onRetry={() => files.refetch()} />
+      ) : !files.data ? (
+        <ActivityIndicator color={color.brand} />
+      ) : files.data.length === 0 ? (
+        <Text style={[type.body, { color: color.muted }]}>{t.attachments.empty}</Text>
+      ) : (
+        files.data.map((a) => (
+          <Row
+            key={a.id}
+            title={a.file_name}
+            subtitle={[fill(t.attachments.uploadedBy, { name: a.uploaded_by_name }), dateTime(a.uploaded_at), size(a.size_bytes)].join(' · ')}
+            badge={
+              <Toolbar>
+                <Button variant="ghost" label={t.attachments.open} disabled={busy} onPress={() => download(a)} />
+                {me.role === 'ADMIN' ? (
+                  <Button variant="ghost" label={t.attachments.remove} disabled={busy} onPress={() => setRemoving(a)} />
+                ) : null}
+              </Toolbar>
+            }
+          />
+        ))
+      )}
+      {tooLarge ? <Banner tone="danger">{t.attachments.tooLarge}</Banner> : null}
+      <ActionError error={error} />
+      <Sheet visible={!!removing} title={`${t.attachments.remove} · ${removing?.file_name ?? ''}`} onClose={() => setRemoving(null)}>
+        <Text style={[type.body, { color: color.ink }]}>{t.attachments.removeConfirm}</Text>
+        <ActionError error={error} />
+        <Button variant="danger" label={t.attachments.remove} busy={busy} onPress={() => removing && remove(removing)} />
+      </Sheet>
+    </Section>
+  );
+}

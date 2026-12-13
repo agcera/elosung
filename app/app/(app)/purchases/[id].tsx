@@ -11,6 +11,7 @@ import { color } from '../../../src/theme';
 import { ActionError, Badge, ErrorRetry, KV, ReasonDialog, Row, Section, statusTone, Toolbar } from '../../../src/ui/data';
 import { localName } from '../../../src/ui/form';
 import { Button, Screen } from '../../../src/ui/kit';
+import { Attachments } from '../../../src/ui/Attachments';
 
 export default function PurchaseScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -65,6 +66,7 @@ export default function PurchaseScreen() {
           />
         ))}
       </Section>
+      <Attachments owner="purchases" id={p.id} />
       <ActionError error={fileErr} />
       <Toolbar>
         <Button variant="secondary" label={t.purchases.labels} busy={downloading} onPress={labels} />

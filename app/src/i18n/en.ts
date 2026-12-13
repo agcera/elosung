@@ -52,6 +52,8 @@ export const en = {
     readOnly: 'You can view this but not change it.',
   },
   errors: {
+    invalid_file: 'Use a PDF, JPEG, PNG or WebP file of at most 10 MB.',
+    invalid_file_name: 'The file needs a name.',
     forbidden: 'You are not allowed to do this.',
     proforma_empty: 'Add at least one product.',
     proforma_converted: 'Part of this proforma is already sold, so it cannot be cancelled.',
@@ -193,6 +195,18 @@ export const en = {
     SALE: 'Sold',
     SALE_REVERSAL: 'Sale reversed',
     ADJUSTMENT: 'Adjustment',
+  },
+  attachments: {
+    title: 'Attachments',
+    add: 'Attach a file',
+    hint: 'PDF, JPEG, PNG or WebP, up to 10 MB. Only staff can see attached files.',
+    empty: 'No files attached.',
+    open: 'Download',
+    remove: 'Remove',
+    removeConfirm: 'Remove this file from the list? It stays in the records.',
+    tooLarge: 'The file is larger than 10 MB. Choose a smaller one.',
+    uploadedBy: 'Added by {name}',
+    files: 'Files',
   },
   products: {
     title: 'Products',

@@ -55,6 +55,8 @@ export const rw: Dictionary = {
     readOnly: 'Ushobora kubireba ariko ntushobora kubihindura.',
   },
   errors: {
+    invalid_file: 'Koresha dosiye ya PDF, JPEG, PNG cyangwa WebP itarenze MB 10.',
+    invalid_file_name: 'Dosiye ikeneye izina.',
     forbidden: 'Ntiwemerewe gukora ibi.',
     proforma_empty: 'Ongeramo nibura igicuruzwa kimwe.',
     proforma_converted: 'Igice cy’iyi proforma cyamaze kugurishwa, ntishobora guhagarikwa.',
@@ -196,6 +198,18 @@ export const rw: Dictionary = {
     SALE: 'Byagurishijwe',
     SALE_REVERSAL: 'Igurisha ryahagaritswe',
     ADJUSTMENT: 'Ihinduka',
+  },
+  attachments: {
+    title: 'Inyandiko zometseho',
+    add: 'Omekaho dosiye',
+    hint: 'PDF, JPEG, PNG cyangwa WebP, kugeza kuri MB 10. Abakozi bonyine ni bo babona dosiye zometseho.',
+    empty: 'Nta dosiye yometseho.',
+    open: 'Kuramo',
+    remove: 'Kuraho',
+    removeConfirm: 'Kuraho iyi dosiye ku rutonde? Iguma mu bubiko bw’inyandiko.',
+    tooLarge: 'Dosiye irenze MB 10. Hitamo intoya.',
+    uploadedBy: 'Yongewemo na {name}',
+    files: 'Dosiye',
   },
   products: {
     title: 'Ibicuruzwa',

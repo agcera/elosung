@@ -7,7 +7,8 @@ import type { Expense, ExpenseCategory, ExpensePage } from '../../../src/api/typ
 import { useUser } from '../../../src/auth/AuthProvider';
 import { date, money } from '../../../src/format';
 import { fill, useI18n } from '../../../src/i18n';
-import { Badge, KV, ListBody, Pager, ReasonDialog, Row, Section, Segmented, statusTone } from '../../../src/ui/data';
+import { Attachments, canSeeAttachments } from '../../../src/ui/Attachments';
+import { Badge, KV, ListBody, Pager, ReasonDialog, Row, Section, Segmented, Sheet, statusTone, Toolbar } from '../../../src/ui/data';
 import { DateField, isDate, localName, monthStart, StoreSelect, today } from '../../../src/ui/form';
 import { Button, Screen } from '../../../src/ui/kit';
 
@@ -22,6 +23,7 @@ export default function ExpensesScreen() {
   const [category, setCategory] = useState('');
   const [page, setPage] = useState(1);
   const [voiding, setVoiding] = useState<Expense | null>(null);
+  const [files, setFiles] = useState<Expense | null>(null);
   const categories = useApi<ExpenseCategory[]>('/expense-categories');
   const list = useApi<ExpensePage>(
     isDate(from) && isDate(to) ? `/expenses${qs({ from, to, store_id: store, category_id: category, page, per_page: 25 })}` : null,
@@ -58,16 +60,24 @@ export default function ExpensesScreen() {
             subtitle={[date(e.expense_date), e.store_name, e.description, fill(t.expenses.recordedBy, { name: e.recorded_by_name }), e.void_reason].filter(Boolean).join(' · ')}
             value={money(e.amount)}
             badge={
-              e.status === 'VOIDED' ? (
-                <Badge label={t.status.VOIDED} tone={statusTone(e.status)} />
-              ) : admin ? (
-                <Button variant="ghost" label={t.expenses.void} onPress={() => setVoiding(e)} />
-              ) : null
+              <Toolbar>
+                {canSeeAttachments(user, [e.store_id]) ? (
+                  <Button variant="ghost" label={t.attachments.files} onPress={() => setFiles(e)} />
+                ) : null}
+                {e.status === 'VOIDED' ? (
+                  <Badge label={t.status.VOIDED} tone={statusTone(e.status)} />
+                ) : admin ? (
+                  <Button variant="ghost" label={t.expenses.void} onPress={() => setVoiding(e)} />
+                ) : null}
+              </Toolbar>
             }
           />
         )}
       />
       {list.data ? <Pager page={page} perPage={list.data.per_page} total={list.data.total} onPage={setPage} /> : null}
+      <Sheet visible={!!files} title={`${t.attachments.title} · ${files?.number ?? ''}`} onClose={() => setFiles(null)}>
+        {files ? <Attachments owner="expenses" id={files.id} /> : null}
+      </Sheet>
       <ReasonDialog
         visible={!!voiding}
         title={`${t.expenses.void} · ${voiding?.number ?? ''}`}

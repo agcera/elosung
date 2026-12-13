@@ -5,6 +5,7 @@ import { ActivityIndicator } from 'react-native';
 import { useAction, useApi } from '../../../src/api/hooks';
 import type { Payment } from '../../../src/api/types';
 import { useUser } from '../../../src/auth/AuthProvider';
+import { Attachments, canSeeAttachments } from '../../../src/ui/Attachments';
 import { dateTime, money } from '../../../src/format';
 import { fill, useI18n } from '../../../src/i18n';
 import { color } from '../../../src/theme';
@@ -46,6 +47,7 @@ export default function PaymentScreen() {
           <Row key={a.sale_id} title={a.invoice_number} value={money(a.amount)} onPress={() => router.push(`/sales/${a.sale_id}`)} />
         ))}
       </Section>
+      {canSeeAttachments(user, [p.store_id]) ? <Attachments owner="payments" id={p.id} /> : null}
       {p.status === 'POSTED' && user.role === 'ADMIN' ? (
         <Toolbar>
           <Button variant="danger" label={t.payments.reverse} onPress={() => setReversing(true)} />

@@ -5,6 +5,7 @@ import { ActivityIndicator, Text } from 'react-native';
 import { useAction, useApi } from '../../../src/api/hooks';
 import type { Sale } from '../../../src/api/types';
 import { useUser } from '../../../src/auth/AuthProvider';
+import { Attachments, canSeeAttachments } from '../../../src/ui/Attachments';
 import { qty } from '../../../src/format';
 import { fill, useI18n } from '../../../src/i18n';
 import { color, type } from '../../../src/theme';
@@ -18,6 +19,7 @@ export default function SaleScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { t } = useI18n();
   const sale = useApi<Sale>(`/sales/${id}`);
+  const user = useUser();
   const s = sale.data;
   if (!s) {
     return (
@@ -30,6 +32,7 @@ export default function SaleScreen() {
     <Screen title={s.number ?? t.status.DRAFT} back="/sales">
       <SaleHeader sale={s} />
       {s.status === 'DRAFT' ? <Draft key={s.revision} sale={s} /> : <Posted sale={s} />}
+      {canSeeAttachments(user, [s.store_id]) ? <Attachments owner="sales" id={s.id} /> : null}
     </Screen>
   );
 }
