@@ -17,13 +17,13 @@
 ## Local development
 
 1. Copy `.env.example` to `deploy/.env` and `backend/.env`, then set your own passwords.
-2. Start PostgreSQL and the mail catcher:
+2. Start PostgreSQL, object storage (S3-compatible SeaweedFS, which creates the bucket and key from `STORAGE_*`) and the mail catcher. Every port is bound to 127.0.0.1:
 
    ```bash
    docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d
    ```
 
-   Mailpit's inbox is at http://localhost:8025.
+   Mailpit's inbox is at http://localhost:8025. Product images, attachments and issued invoice and proforma PDFs are kept in the storage bucket, not the database.
 3. Run the API, applying migrations as the schema owner:
 
    ```bash
@@ -69,15 +69,17 @@ cd app && pnpm exec tsc --noEmit && pnpm exec expo lint && pnpm test && pnpm exe
 pnpm test:coverage   # writes app/coverage/
 ```
 
-End-to-end (web, Playwright, `app/e2e/`): signed-out pages, admin screens at desktop and phone sizes, and one business day across every role (`flows.spec.ts`: purchase and transfer, sale, invoice and payment, proforma, proforma to invoice, customer portal). The flows read invitation links from a local SMTP sink. Start the sink and point the API at it (`EMAIL_PROVIDER=smtp`, `SMTP_HOST=127.0.0.1`, `SMTP_PORT=1025`, `SMTP_TLS=none`), start the API and `pnpm exec expo start --web --port 8081`, install the browser once with `pnpm exec playwright install --only-shell chromium`, then:
+End-to-end (web, Playwright, `app/e2e/`): signed-out pages, admin screens at desktop and phone sizes, and one business day across every role (`flows.spec.ts`: purchase with an attached file, transfer, sale, invoice and payment, proforma, proforma to invoice, customer portal). Each run starts its own stack (`e2e/stack.ts`): a new database next to the one in `backend/.env`, the API on port 18080, an SMTP sink, the web app on port 18081, and an admin with a random password; it removes the database when the run ends. It needs `MIGRATION_DATABASE_URL`, `DATABASE_URL` and `STORAGE_*` in `backend/.env` (or the environment), the Compose services running, and `psql` on the path. Install the browser once, then run:
 
 ```bash
-cd app
-node e2e/smtp-sink.mjs e2e-mail.log &
-E2E_ADMIN_EMAIL=<admin email> E2E_ADMIN_PASSWORD=<password> E2E_MAIL_LOG=e2e-mail.log pnpm exec playwright test
+cd app && pnpm exec playwright install --only-shell chromium
 ```
 
-Without the admin variables only the signed-out tests run; without `E2E_MAIL_LOG` the flows are skipped. The flows add uniquely named stores, products, staff and customers on every run, so use a development database. Only failed sign-ins count toward the limit (per 15 minutes: 10 per account from one IP address, 100 per IP address; 30 per account from addresses it has never signed in from, so the owner's usual connection is never blocked; IPv6 addresses count per /64). `E2E_BASE_URL` and `E2E_API_URL` point the tests at other addresses.
+```bash
+cd app && pnpm exec playwright test
+```
+
+Set `E2E_KEEP_LOGS=1` to keep the API, web and mail logs. Files uploaded during a run stay in the development bucket. Only failed sign-ins count toward the limit (per 15 minutes: 10 per account from one IP address, 100 per IP address; 30 per account from addresses it has never signed in from, so the owner's usual connection is never blocked; IPv6 addresses count per /64).
 
 CI (`.github/workflows/ci.yml`) runs all of the above: backend tests with coverage, app checks with coverage, and the end-to-end suite against a fresh database with a throwaway admin.
 

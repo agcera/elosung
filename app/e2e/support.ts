@@ -2,11 +2,12 @@
 import { expect, type APIRequestContext, type Browser, type Page, type TestInfo } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 
+/** Set by e2e/stack.ts for this run. */
 export const env = {
   email: process.env.E2E_ADMIN_EMAIL,
   password: process.env.E2E_ADMIN_PASSWORD,
   mailLog: process.env.E2E_MAIL_LOG,
-  apiUrl: (process.env.E2E_API_URL ?? 'http://localhost:8080').replace(/\/$/, '') + '/api/v1',
+  apiUrl: `${process.env.E2E_API_URL}/api/v1`,
 };
 
 /** A page with the project's device settings; one per person in a flow. */

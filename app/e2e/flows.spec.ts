@@ -6,7 +6,6 @@ import { activate, adminApi, choose, env, newPage, pick, signIn } from './suppor
 // the branch manager sells and takes a payment, a marketer quotes, the manager turns the quote
 // into an invoice, and the customer sees both invoices and what they owe.
 test.describe.configure({ mode: 'serial' });
-test.skip(!env.email || !env.password || !env.mailLog, 'set E2E_ADMIN_EMAIL, E2E_ADMIN_PASSWORD and E2E_MAIL_LOG');
 
 const run = Date.now().toString(36).toUpperCase().slice(-5);
 const staffPassword = `flow-${run}-river-stone`;
@@ -52,6 +51,14 @@ test('admin receives a purchase into the main store and transfers part of it to 
   await admin.getByLabel('Unit cost').fill('2000');
   await admin.getByRole('button', { name: 'Save' }).click();
   await expect(admin.getByRole('heading', { name: /^PUR-/ })).toBeVisible();
+
+  const chooser = admin.waitForEvent('filechooser');
+  await admin.getByRole('button', { name: 'Attach a file' }).click();
+  await (await chooser).setFiles({ name: 'supplier bill.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n%%EOF\n') });
+  await expect(admin.getByText('supplier bill.pdf')).toBeVisible();
+  const download = admin.waitForEvent('download');
+  await admin.getByRole('button', { name: 'Download' }).click();
+  expect((await download).suggestedFilename()).toBe('supplier bill.pdf');
 
   await admin.goto('/transfers/new');
   await choose(admin, 'From store', 'Main');

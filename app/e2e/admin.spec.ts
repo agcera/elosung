@@ -6,7 +6,6 @@ const password = process.env.E2E_ADMIN_PASSWORD;
 // One sign-in per project: sign-ins are rate-limited, and a refresh token cannot be shared
 // between browser contexts because the API revokes a reused one.
 test.describe.configure({ mode: 'serial' });
-test.skip(!email || !password, 'set E2E_ADMIN_EMAIL and E2E_ADMIN_PASSWORD');
 
 let page: Page;
 
