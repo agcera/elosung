@@ -1,0 +1,8 @@
+# Advisories accepted until an upstream release fixes them. Review on every typst upgrade.
+[advisories]
+ignore = [
+    # quick-xml 0.38 (typst -> hayagriva -> citationberg): parses citation styles only; the PDF
+    # templates use no bibliography and no user input reaches an XML parser.
+    "RUSTSEC-2026-0194",
+    "RUSTSEC-2026-0195",
+]
