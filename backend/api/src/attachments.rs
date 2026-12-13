@@ -205,9 +205,42 @@ fn sniff(bytes: &[u8]) -> Option<&'static str> {
 }
 
 /// Keeps only the last path segment, without control characters, at most 200 characters.
+/// Invisible and direction-changing characters that can disguise a name (e.g. "bill\u{202E}fdp.exe").
+fn is_format_char(c: char) -> bool {
+    matches!(c,
+        '\u{00AD}' | '\u{061C}' | '\u{180E}' | '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}'
+        | '\u{2060}'..='\u{2069}' | '\u{FEFF}' | '\u{FFF9}'..='\u{FFFB}')
+}
+
+/// The name with the extension of the type found in the bytes, so the name cannot claim another type.
+fn name_for_type(name: &str, content_type: &str) -> String {
+    let (ext, also) = match content_type {
+        "application/pdf" => ("pdf", "pdf"),
+        "image/jpeg" => ("jpg", "jpeg"),
+        "image/png" => ("png", "png"),
+        _ => ("webp", "webp"),
+    };
+    let stem = match name.rsplit_once('.') {
+        Some((stem, e)) if !stem.is_empty() => {
+            let e = e.to_ascii_lowercase();
+            if e == ext || e == also {
+                return name.to_string();
+            }
+            stem
+        }
+        _ => name,
+    };
+    let stem: String = stem.chars().take(200 - ext.len() - 1).collect();
+    format!("{stem}.{ext}")
+}
+
 fn clean_name(raw: &str) -> Option<String> {
     let last = raw.rsplit(['/', '\\']).next().unwrap_or_default();
-    let name: String = last.chars().filter(|c| !c.is_control()).take(200).collect();
+    let name: String = last
+        .chars()
+        .filter(|c| !c.is_control() && !is_format_char(*c))
+        .take(200)
+        .collect();
     let name = name.trim().to_string();
     (!name.is_empty() && name != "." && name != "..").then_some(name)
 }
@@ -243,6 +276,7 @@ async fn upload(
             "use a PDF, JPEG, PNG or WebP file",
         ));
     };
+    let file_name = name_for_type(&file_name, content_type);
     let attachment_id = Uuid::now_v7();
     let key = format!("attachments/{attachment_id}");
     let sha = hex::encode(Sha256::digest(&body));
@@ -405,6 +439,27 @@ mod tests {
         assert_eq!(clean_name("../../etc/passwd").as_deref(), Some("passwd"));
         assert_eq!(clean_name("a\u{0}b\n.pdf").as_deref(), Some("ab.pdf"));
         assert_eq!(clean_name("  "), None);
+        assert_eq!(
+            clean_name("bill\u{202E}fdp.exe").as_deref(),
+            Some("billfdp.exe")
+        );
+        assert_eq!(clean_name("\u{200B}\u{FEFF}"), None);
+    }
+
+    #[test]
+    fn the_name_carries_the_detected_type() {
+        assert_eq!(name_for_type("bill.exe", "application/pdf"), "bill.pdf");
+        assert_eq!(name_for_type("bill.PDF", "application/pdf"), "bill.PDF");
+        assert_eq!(name_for_type("photo.jpeg", "image/jpeg"), "photo.jpeg");
+        assert_eq!(name_for_type("photo.png", "image/jpeg"), "photo.jpg");
+        assert_eq!(name_for_type("scan", "image/webp"), "scan.webp");
+        assert_eq!(name_for_type(".hidden", "image/png"), ".hidden.png");
+        assert_eq!(
+            name_for_type(&"a".repeat(200), "application/pdf")
+                .chars()
+                .count(),
+            200
+        );
         assert_eq!(clean_name(".."), None);
     }
 
