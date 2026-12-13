@@ -11,6 +11,7 @@ use sqlx::PgPool;
 
 /// `:name` tokens expand to a scenario row id; see `expand`.
 const CASES: &[(&str, &str)] = &[
+    ("an attachment can only be marked deleted, once", "UPDATE attachments SET file_name = 'other.pdf'"),
     // Roles checked inside triggers.
     ("price setter must be", "INSERT INTO product_prices (product_id, price, valid_from, set_by)
         SELECT product_id, 1, now() + interval '1 year', :mgr FROM product_prices LIMIT 1"),

@@ -16,7 +16,7 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::{
-    AppState,
+    AppState, archive,
     auth::{AuthUser, Role},
     customers::{self, CustomerInput},
     db,
@@ -381,6 +381,19 @@ async fn create(
     }
     let dto = load(&mut tx, id).await?;
     tx.commit().await?;
+    let (archive_state, ctx) = (state.clone(), user.ctx.clone());
+    // Archived after commit; on failure the first download archives it instead.
+    tokio::spawn(async move {
+        let result = async {
+            let issued = load(&mut *archive_state.db.acquire().await?, id).await?;
+            let doc = archive::Doc::Proforma { proforma_id: id };
+            archive::fetch_or_store(&archive_state, &ctx, doc, pdf::proforma(&issued)).await
+        }
+        .await;
+        if let Err(e) = result {
+            tracing::warn!(proforma_id = %id, error = ?e, "could not archive the proforma");
+        }
+    });
     Ok((StatusCode::CREATED, Json(dto)))
 }
 
@@ -424,7 +437,8 @@ async fn download_pdf(
 ) -> ApiResult<impl IntoResponse> {
     let dto = load_scoped(&state, &user, id).await?;
     let filename = format!("{}.pdf", dto.summary.number);
-    let bytes = pdf::proforma(&dto).await?;
+    let doc = archive::Doc::Proforma { proforma_id: id };
+    let bytes = archive::fetch_or_store(&state, &user.ctx, doc, pdf::proforma(&dto)).await?;
     Ok((
         [
             (header::CONTENT_TYPE, "application/pdf".to_string()),

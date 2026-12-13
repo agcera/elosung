@@ -34,6 +34,7 @@ pub struct Scenario {
     pub expense: String,
     pub quote_request: String,
     pub mgr_user: String,
+    pub attachment: String,
 }
 
 pub fn id(v: &Value) -> String {
@@ -273,6 +274,23 @@ pub async fn scenario(pool: PgPool) -> Scenario {
         )
         .await,
     ));
+    let attachment = id(&created(
+        &a.send_bytes(
+            "POST",
+            &format!("/purchases/{purchase}/attachments?file_name=bill.pdf"),
+            &admin,
+            "application/pdf",
+            b"%PDF-1.7 supplier bill".to_vec(),
+        )
+        .await,
+    ));
+    // Downloads archive the issued copies, so document_archives has rows of both kinds.
+    for path in [
+        format!("/sales/{posted}/pdf"),
+        format!("/proformas/{proforma}/pdf"),
+    ] {
+        assert_eq!(a.get(&path, &admin).await.status, StatusCode::OK, "{path}");
+    }
 
     Scenario {
         a,
@@ -299,5 +317,6 @@ pub async fn scenario(pool: PgPool) -> Scenario {
         expense,
         quote_request,
         mgr_user,
+        attachment,
     }
 }

@@ -1,3 +1,5 @@
+pub mod archive;
+pub mod attachments;
 pub mod audit;
 pub mod auth;
 pub mod catalog;
@@ -18,6 +20,7 @@ pub mod routes;
 pub mod sales;
 pub mod site;
 pub mod stock;
+pub mod storage;
 pub mod users;
 
 use std::{sync::Arc, time::Duration};
@@ -59,4 +62,5 @@ pub struct AppState {
     pub config: Arc<Config>,
     pub mailer: Mailer,
     pub limits: Arc<Limits>,
+    pub storage: storage::Store,
 }

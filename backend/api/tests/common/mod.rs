@@ -13,7 +13,9 @@ use elosung_api::{
     AppState, Limits,
     config::{Config, EmailConfig, SmtpTls},
     email::{Mailer, OutgoingEmail},
-    routes, users,
+    routes,
+    storage::{self, StorageConfig},
+    users,
 };
 use http_body_util::BodyExt;
 use serde_json::{Value, json};
@@ -50,7 +52,15 @@ pub fn app(pool: PgPool) -> App {
             },
             email_from: "no-reply@example.test".into(),
             email_from_name: "E,Losung Ltd".into(),
+            storage: StorageConfig {
+                endpoint: "memory".into(),
+                bucket: "test".into(),
+                access_key_id: "unused".into(),
+                secret_access_key: "unused".into(),
+                region: "auto".into(),
+            },
         }),
+        storage: storage::memory(),
         mailer,
         limits: Arc::new(Limits::default()),
     };

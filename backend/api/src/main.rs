@@ -58,8 +58,10 @@ async fn run() -> Result<()> {
         .connect(&config.database_url)
         .await?;
     let mailer = Mailer::from_config(&config.email, &config.email_from, &config.email_from_name)?;
+    let storage = elosung_api::storage::connect(&config.storage)?;
     let state = AppState {
         db,
+        storage,
         config: Arc::new(config),
         mailer,
         limits: Arc::new(Limits::default()),

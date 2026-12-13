@@ -1,6 +1,8 @@
 use anyhow::{Context, Result, bail};
 
-#[derive(Clone, Debug)]
+use crate::storage::StorageConfig;
+
+#[derive(Clone)]
 pub enum EmailConfig {
     Brevo {
         api_key: String,
@@ -21,7 +23,7 @@ pub enum SmtpTls {
     None,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct Config {
     pub database_url: String,
     /// Schema-owner connection, used only when `run_migrations` is set.
@@ -37,6 +39,53 @@ pub struct Config {
     pub email: EmailConfig,
     pub email_from: String,
     pub email_from_name: String,
+    pub storage: StorageConfig,
+}
+
+const HIDDEN: &str = "<hidden>";
+
+impl std::fmt::Debug for EmailConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Brevo { .. } => f.debug_struct("Brevo").field("api_key", &HIDDEN).finish(),
+            Self::Smtp {
+                host,
+                port,
+                tls,
+                username,
+                password,
+            } => f
+                .debug_struct("Smtp")
+                .field("host", host)
+                .field("port", port)
+                .field("tls", tls)
+                .field("username", username)
+                .field("password", &password.as_ref().map(|_| HIDDEN))
+                .finish(),
+        }
+    }
+}
+
+impl std::fmt::Debug for Config {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Config")
+            .field("database_url", &HIDDEN)
+            .field(
+                "migration_database_url",
+                &self.migration_database_url.as_ref().map(|_| HIDDEN),
+            )
+            .field("bind_addr", &self.bind_addr)
+            .field("run_migrations", &self.run_migrations)
+            .field("app_base_url", &self.app_base_url)
+            .field("cookie_secure", &self.cookie_secure)
+            .field("trust_proxy", &self.trust_proxy)
+            .field("cors_origins", &self.cors_origins)
+            .field("email", &self.email)
+            .field("email_from", &self.email_from)
+            .field("email_from_name", &self.email_from_name)
+            .field("storage", &self.storage)
+            .finish()
+    }
 }
 
 fn var(name: &str) -> Option<String> {
@@ -70,6 +119,15 @@ impl Config {
             email: email_from(var)?,
             email_from: var("EMAIL_FROM").context("EMAIL_FROM is required")?,
             email_from_name: var("EMAIL_FROM_NAME").unwrap_or_else(|| "E,Losung Ltd".into()),
+            storage: StorageConfig {
+                endpoint: var("STORAGE_ENDPOINT").context("STORAGE_ENDPOINT is required")?,
+                bucket: var("STORAGE_BUCKET").context("STORAGE_BUCKET is required")?,
+                access_key_id: var("STORAGE_ACCESS_KEY_ID")
+                    .context("STORAGE_ACCESS_KEY_ID is required")?,
+                secret_access_key: var("STORAGE_SECRET_ACCESS_KEY")
+                    .context("STORAGE_SECRET_ACCESS_KEY is required")?,
+                region: var("STORAGE_REGION").unwrap_or_else(|| "auto".into()),
+            },
         })
     }
 }
@@ -111,6 +169,52 @@ mod tests {
                 .find(|(name, _)| *name == k)
                 .map(|(_, v)| v.to_string())
         })
+    }
+
+    #[test]
+    fn debug_output_hides_secrets() {
+        let cfg = Config {
+            database_url: "postgres://app:db-secret@h/db".into(),
+            migration_database_url: Some("postgres://o:owner-secret@h/db".into()),
+            bind_addr: "x".into(),
+            run_migrations: true,
+            app_base_url: "x".into(),
+            cookie_secure: true,
+            trust_proxy: false,
+            cors_origins: vec![],
+            email: EmailConfig::Smtp {
+                host: "h".into(),
+                port: 1,
+                tls: SmtpTls::None,
+                username: Some("u".into()),
+                password: Some("smtp-secret".into()),
+            },
+            email_from: "x".into(),
+            email_from_name: "x".into(),
+            storage: StorageConfig {
+                endpoint: "e".into(),
+                bucket: "b".into(),
+                access_key_id: "key-secret".into(),
+                secret_access_key: "storage-secret".into(),
+                region: "auto".into(),
+            },
+        };
+        let out = format!(
+            "{cfg:?} {:?}",
+            EmailConfig::Brevo {
+                api_key: "brevo-secret".into()
+            }
+        );
+        for secret in [
+            "db-secret",
+            "owner-secret",
+            "smtp-secret",
+            "key-secret",
+            "storage-secret",
+            "brevo-secret",
+        ] {
+            assert!(!out.contains(secret), "{secret} leaked: {out}");
+        }
     }
 
     #[test]

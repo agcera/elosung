@@ -1,16 +1,36 @@
+# Local development services: database, object storage, mail catcher. The API and the app run
+# on the host. Every port is bound to 127.0.0.1 only; services share no network.
+#   cd deploy && docker compose up -d
 name: elosung-dev
+
+x-hardening: &hardening
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+  read_only: true
+  pids_limit: 256
+  restart: unless-stopped
 
 services:
   postgres:
-    image: postgres:17
+    <<: *hardening
+    image: postgres:17.12-alpine@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67
+    # The entrypoint fixes data-directory ownership, then drops to the postgres user.
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    mem_limit: 1g
     environment:
       POSTGRES_USER: elosung_migrator
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in deploy/.env}
       POSTGRES_DB: elosung
-      ELOSUNG_APP_PASSWORD: ${ELOSUNG_APP_PASSWORD:?set ELOSUNG_APP_PASSWORD in .env}
-      ELOSUNG_READONLY_PASSWORD: ${ELOSUNG_READONLY_PASSWORD:?set ELOSUNG_READONLY_PASSWORD in .env}
+      ELOSUNG_APP_PASSWORD: ${ELOSUNG_APP_PASSWORD:?set ELOSUNG_APP_PASSWORD in deploy/.env}
+      ELOSUNG_READONLY_PASSWORD: ${ELOSUNG_READONLY_PASSWORD:?set ELOSUNG_READONLY_PASSWORD in deploy/.env}
     ports:
       - "127.0.0.1:5432:5432"
+    networks: [db]
+    tmpfs:
+      - /tmp
+      - /var/run/postgresql
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./db/init-roles.sh:/docker-entrypoint-initdb.d/10-init-roles.sh:ro
@@ -20,11 +40,43 @@ services:
       timeout: 3s
       retries: 20
 
+  storage:
+    <<: *hardening
+    image: chrislusf/seaweedfs:4.57@sha256:ac75168c58bd25cb9a01ae7e41647373c53a20894ed5696f3aa2d17f12a29e6f
+    # The entrypoint fixes data-directory ownership, then drops to the seaweed user.
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    mem_limit: 512m
+    entrypoint: ["/bin/sh", "/start.sh"]
+    environment:
+      STORAGE_ACCESS_KEY_ID: ${STORAGE_ACCESS_KEY_ID:?set STORAGE_ACCESS_KEY_ID in deploy/.env}
+      STORAGE_SECRET_ACCESS_KEY: ${STORAGE_SECRET_ACCESS_KEY:?set STORAGE_SECRET_ACCESS_KEY in deploy/.env}
+      STORAGE_BUCKET: ${STORAGE_BUCKET:?set STORAGE_BUCKET in deploy/.env}
+    ports:
+      - "127.0.0.1:8333:8333"
+    networks: [storage]
+    tmpfs:
+      - /tmp
+    volumes:
+      - storagedata:/data
+      - ./storage/start.sh:/start.sh:ro
+
   mailpit:
-    image: axllent/mailpit
+    <<: *hardening
+    image: axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
+    user: "65534:65534"
+    mem_limit: 256m
     ports:
       - "127.0.0.1:8025:8025"
       - "127.0.0.1:1025:1025"
+    networks: [mail]
+    tmpfs:
+      - /tmp
+
+networks:
+  db:
+  storage:
+  mail:
 
 volumes:
   pgdata:
+  storagedata:

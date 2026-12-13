@@ -21,6 +21,7 @@ use crate::{
     db,
     error::{ApiError, ApiResult},
     pagination::{Page, PageParams, like},
+    storage,
 };
 
 pub const MAX_IMAGE_BYTES: usize = 2 * 1024 * 1024;
@@ -229,7 +230,15 @@ async fn put_image(
         ));
     };
     let sha = hex::encode(Sha256::digest(&body));
+    let key = format!("products/{id}/{sha}");
+    let size = body.len() as i32;
     let mut tx = db::begin(&state.db, &user.ctx).await?;
+    let old_key: Option<String> = sqlx::query_scalar(
+        "SELECT object_key FROM product_images WHERE product_id = $1 FOR UPDATE",
+    )
+    .bind(id)
+    .fetch_optional(&mut *tx)
+    .await?;
     let updated = sqlx::query("UPDATE products SET image_key = $2 WHERE id = $1")
         .bind(id)
         .bind(&sha)
@@ -238,20 +247,26 @@ async fn put_image(
     if updated.rows_affected() == 0 {
         return Err(ApiError::NotFound);
     }
+    storage::put(&state.storage, &key, body).await?;
     sqlx::query(
-        "INSERT INTO product_images (product_id, content_type, bytes, sha256, updated_by)
-         VALUES ($1, $2, $3, $4, $5)
-         ON CONFLICT (product_id) DO UPDATE SET content_type = EXCLUDED.content_type, bytes = EXCLUDED.bytes,
+        "INSERT INTO product_images (product_id, content_type, object_key, size_bytes, sha256, updated_by)
+         VALUES ($1, $2, $3, $4, $5, $6)
+         ON CONFLICT (product_id) DO UPDATE SET content_type = EXCLUDED.content_type,
+             object_key = EXCLUDED.object_key, size_bytes = EXCLUDED.size_bytes,
              sha256 = EXCLUDED.sha256, updated_by = EXCLUDED.updated_by, updated_at = now()",
     )
     .bind(id)
     .bind(content_type)
-    .bind(body.as_ref())
+    .bind(&key)
+    .bind(size)
     .bind(&sha)
     .bind(user.id)
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
+    if let Some(old) = old_key.filter(|old| *old != key) {
+        storage::delete_quietly(&state.storage, &old).await;
+    }
     Ok(Json(json!({ "image_key": sha })))
 }
 
@@ -269,11 +284,15 @@ async fn delete_image(
     if updated.rows_affected() == 0 {
         return Err(ApiError::NotFound);
     }
-    sqlx::query("DELETE FROM product_images WHERE product_id = $1")
-        .bind(id)
-        .execute(&mut *tx)
-        .await?;
+    let old_key: Option<String> =
+        sqlx::query_scalar("DELETE FROM product_images WHERE product_id = $1 RETURNING object_key")
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await?;
     tx.commit().await?;
+    if let Some(old) = old_key {
+        storage::delete_quietly(&state.storage, &old).await;
+    }
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -282,13 +301,13 @@ async fn get_image(
     Path(id): Path<Uuid>,
     headers: HeaderMap,
 ) -> ApiResult<Response> {
-    let row: Option<(String, Vec<u8>, String)> = sqlx::query_as(
-        "SELECT content_type, bytes, sha256 FROM product_images WHERE product_id = $1",
+    let row: Option<(String, String, String)> = sqlx::query_as(
+        "SELECT content_type, object_key, sha256 FROM product_images WHERE product_id = $1",
     )
     .bind(id)
     .fetch_optional(&state.db)
     .await?;
-    let (content_type, bytes, sha) = row.ok_or(ApiError::NotFound)?;
+    let (content_type, key, sha) = row.ok_or(ApiError::NotFound)?;
     let etag = format!("\"{sha}\"");
     // URLs carry ?v=<image_key>, so a cached copy never goes stale.
     let cache = (header::CACHE_CONTROL, "public, max-age=31536000, immutable");
@@ -306,7 +325,7 @@ async fn get_image(
             (header::CACHE_CONTROL, cache.1.to_string()),
             (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_string()),
         ],
-        bytes,
+        storage::get(&state.storage, &key).await?,
     )
         .into_response())
 }

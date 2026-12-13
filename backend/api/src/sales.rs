@@ -17,7 +17,7 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::{
-    AppState,
+    AppState, archive,
     auth::{AuthUser, Role},
     customers::{self, CustomerInput},
     db,
@@ -1064,6 +1064,7 @@ async fn post_sale(
         idempotency::finish(&mut tx, user.id, k, StatusCode::OK, &body).await?;
     }
     tx.commit().await?;
+    archive_posted(state.clone(), user.ctx.clone(), id);
     Ok(respond(StatusCode::OK, body))
 }
 
@@ -1156,21 +1157,29 @@ async fn invoice_pdf(
     }
     let lang = match q.lang.as_deref() {
         Some(l @ ("en" | "rw")) => l.to_string(),
-        Some(_) => return Err(ApiError::validation("invalid_language", "lang", "language must be en or rw")),
-        None => sqlx::query_scalar(
-            "SELECT coalesce(u.preferred_language::text, 'en') FROM customers c LEFT JOIN users u ON u.id = c.user_id
-              WHERE c.id = $1",
-        )
-        .bind(dto.summary.customer_id)
-        .fetch_one(&mut *conn)
-        .await?,
+        Some(_) => {
+            return Err(ApiError::validation(
+                "invalid_language",
+                "lang",
+                "language must be en or rw",
+            ));
+        }
+        None => invoice_language(&mut conn, dto.summary.customer_id).await?,
     };
-    let customer: (String, Option<String>, Option<String>) =
-        sqlx::query_as("SELECT phone, tin, location FROM customers WHERE id = $1")
-            .bind(dto.summary.customer_id)
-            .fetch_one(&mut *conn)
-            .await?;
-    let bytes = pdf::invoice(&dto, &lang, customer).await?;
+    // The issued copy is archived without cost columns, whoever downloads it first.
+    let issued = load(&mut conn, id, false).await?;
+    drop(conn);
+    let doc = archive::Doc::Invoice {
+        sale_id: id,
+        lang: &lang,
+    };
+    let bytes = archive::fetch_or_store(
+        &state,
+        &user.ctx,
+        doc,
+        render_invoice(&state, &issued, &lang),
+    )
+    .await?;
     let filename = format!("{}.pdf", dto.summary.number.as_deref().unwrap_or("invoice"));
     Ok((
         [
@@ -1183,6 +1192,48 @@ async fn invoice_pdf(
         bytes,
     )
         .into_response())
+}
+
+async fn invoice_language(conn: &mut PgConnection, customer_id: Uuid) -> ApiResult<String> {
+    Ok(sqlx::query_scalar(
+        "SELECT coalesce(u.preferred_language::text, 'en') FROM customers c LEFT JOIN users u ON u.id = c.user_id
+          WHERE c.id = $1",
+    )
+    .bind(customer_id)
+    .fetch_one(&mut *conn)
+    .await?)
+}
+
+async fn render_invoice(state: &AppState, dto: &SaleDto, lang: &str) -> ApiResult<Vec<u8>> {
+    let customer: (String, Option<String>, Option<String>) =
+        sqlx::query_as("SELECT phone, tin, location FROM customers WHERE id = $1")
+            .bind(dto.summary.customer_id)
+            .fetch_one(&state.db)
+            .await?;
+    pdf::invoice(dto, lang, customer).await
+}
+
+/// Archives a just-posted invoice in the customer's language. Runs after the post commits; a
+/// failure only means the first download archives it instead.
+fn archive_posted(state: AppState, ctx: crate::db::RequestContext, id: Uuid) {
+    tokio::spawn(async move {
+        let result = async {
+            let mut conn = state.db.acquire().await?;
+            let dto = load(&mut conn, id, false).await?;
+            let lang = invoice_language(&mut conn, dto.summary.customer_id).await?;
+            drop(conn);
+            let doc = archive::Doc::Invoice {
+                sale_id: id,
+                lang: &lang,
+            };
+            archive::fetch_or_store(&state, &ctx, doc, render_invoice(&state, &dto, &lang)).await?;
+            ApiResult::Ok(())
+        }
+        .await;
+        if let Err(e) = result {
+            tracing::warn!(sale_id = %id, error = ?e, "could not archive the posted invoice");
+        }
+    });
 }
 
 #[cfg(test)]

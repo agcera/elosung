@@ -358,6 +358,73 @@ fn cases(s: &Scenario) -> Vec<Case> {
             Some(json!({})),
             "AK",
         ),
+        c(
+            "GET",
+            format!("/purchases/{}/attachments", s.purchase),
+            none(),
+            "A",
+        ),
+        c(
+            "POST",
+            format!("/purchases/{}/attachments", s.purchase),
+            none(),
+            "A",
+        ),
+        c(
+            "GET",
+            format!("/transfers/{}/attachments", s.transfer),
+            none(),
+            "AM",
+        ),
+        c(
+            "POST",
+            format!("/transfers/{}/attachments", s.transfer),
+            none(),
+            "AM",
+        ),
+        c(
+            "GET",
+            format!("/sales/{}/attachments", s.posted),
+            none(),
+            "AM",
+        ),
+        c(
+            "POST",
+            format!("/sales/{}/attachments", s.posted),
+            none(),
+            "AM",
+        ),
+        c(
+            "GET",
+            format!("/payments/{}/attachments", s.payment),
+            none(),
+            "AM",
+        ),
+        c(
+            "POST",
+            format!("/payments/{}/attachments", s.payment),
+            none(),
+            "AM",
+        ),
+        c(
+            "GET",
+            format!("/expenses/{}/attachments", s.expense),
+            none(),
+            "AM",
+        ),
+        c(
+            "POST",
+            format!("/expenses/{}/attachments", s.expense),
+            none(),
+            "AM",
+        ),
+        c("GET", format!("/attachments/{}", s.attachment), none(), "A"),
+        c(
+            "DELETE",
+            format!("/attachments/{}", s.attachment),
+            none(),
+            "A",
+        ),
         c("GET", "/public/site", none(), "*"),
         c("GET", "/public/products", none(), "*"),
         c(
@@ -467,6 +534,7 @@ async fn every_route_has_a_row(pool: PgPool) {
         &s.expense,
         &s.quote_request,
         &s.mgr_user,
+        &s.attachment,
     ];
     let covered: BTreeSet<String> = cases(&s)
         .iter()

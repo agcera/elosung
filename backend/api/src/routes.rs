@@ -5,7 +5,7 @@ use axum::{
     routing::get,
 };
 use serde_json::{Value, json};
-use tower_http::{cors::CorsLayer, trace::TraceLayer};
+use tower_http::{cors::CorsLayer, set_header::SetResponseHeaderLayer, trace::TraceLayer};
 
 use crate::{AppState, auth};
 
@@ -24,7 +24,8 @@ pub fn router(state: AppState) -> Router {
         .merge(crate::expenses::router())
         .merge(crate::reports::router())
         .merge(crate::audit::router())
-        .merge(crate::site::router());
+        .merge(crate::site::router())
+        .merge(crate::attachments::router());
 
     let origins: Vec<HeaderValue> = state
         .config
@@ -49,8 +50,19 @@ pub fn router(state: AppState) -> Router {
             HeaderName::from_static(crate::idempotency::HEADER),
         ]);
 
+    let header = |name: HeaderName, value: &'static str| {
+        SetResponseHeaderLayer::if_not_present(name, HeaderValue::from_static(value))
+    };
     Router::new()
         .nest("/api/v1", api)
+        .layer(header(header::X_CONTENT_TYPE_OPTIONS, "nosniff"))
+        .layer(header(header::X_FRAME_OPTIONS, "DENY"))
+        .layer(header(header::REFERRER_POLICY, "no-referrer"))
+        .layer(header(header::CACHE_CONTROL, "no-store"))
+        .layer(header(
+            header::CONTENT_SECURITY_POLICY,
+            "default-src 'none'; frame-ancestors 'none'",
+        ))
         .layer(cors)
         .layer(TraceLayer::new_for_http())
         .layer(sentry::integrations::tower::SentryHttpLayer::new())

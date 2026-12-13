@@ -14,6 +14,79 @@ use sqlx::PgPool;
 /// (constraint, table, SET clause, optional row filter)
 const CASES: &[(&str, &str, &str, &str)] = &[
     (
+        "attachments_content_type",
+        "attachments",
+        "content_type = 'text/html'",
+        "",
+    ),
+    (
+        "attachments_deleted_pair",
+        "attachments",
+        "deleted_at = now()",
+        "",
+    ),
+    (
+        "attachments_file_name",
+        "attachments",
+        "file_name = 'a/b.pdf'",
+        "",
+    ),
+    (
+        "attachments_object_key_format",
+        "attachments",
+        "object_key = 'attachments/../x'",
+        "",
+    ),
+    (
+        "attachments_one_owner",
+        "attachments",
+        "sale_id = purchase_id",
+        "",
+    ),
+    ("attachments_sha256", "attachments", "sha256 = 'x'", ""),
+    (
+        "attachments_size",
+        "attachments",
+        "size_bytes = 10485761",
+        "",
+    ),
+    (
+        "document_archives_language",
+        "document_archives",
+        "language = 'fr'",
+        "WHERE sale_id IS NOT NULL",
+    ),
+    (
+        "document_archives_language_for_invoices",
+        "document_archives",
+        "language = NULL",
+        "WHERE sale_id IS NOT NULL",
+    ),
+    (
+        "document_archives_object_key_format",
+        "document_archives",
+        "object_key = 'archive/x.pdf'",
+        "",
+    ),
+    (
+        "document_archives_one_document",
+        "document_archives",
+        "proforma_id = sale_id",
+        "WHERE sale_id IS NOT NULL",
+    ),
+    (
+        "document_archives_sha256",
+        "document_archives",
+        "sha256 = 'x'",
+        "",
+    ),
+    (
+        "document_archives_size",
+        "document_archives",
+        "size_bytes = 0",
+        "",
+    ),
+    (
         "audit_log_action_check",
         "audit_log",
         "action = 'MERGE'",
@@ -151,9 +224,15 @@ const CASES: &[(&str, &str, &str, &str)] = &[
     ),
     ("payments_amount_check", "payments", "amount = 0", ""),
     (
-        "product_images_bytes_check",
+        "product_images_object_key_format",
         "product_images",
-        "bytes = ''::bytea",
+        "object_key = 'products/x'",
+        "",
+    ),
+    (
+        "product_images_size",
+        "product_images",
+        "size_bytes = 0",
         "",
     ),
     (
