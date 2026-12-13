@@ -19,7 +19,7 @@ export async function newPage(browser: Browser, info: TestInfo): Promise<Page> {
 export async function signIn(page: Page, identifier: string, password: string) {
   await page.goto('/sign-in');
   await page.getByLabel('Email or username').fill(identifier);
-  await page.getByLabel('Password').fill(password);
+  await page.getByRole('textbox', { name: 'Password', exact: true }).fill(password);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
 }
@@ -39,8 +39,8 @@ export async function mailedLink(to: string): Promise<string> {
 
 export async function activate(page: Page, to: string, password: string) {
   await page.goto(await mailedLink(to));
-  await page.getByLabel('New password').fill(password);
-  await page.getByLabel('Confirm password').fill(password);
+  await page.getByRole('textbox', { name: 'New password', exact: true }).fill(password);
+  await page.getByRole('textbox', { name: 'Confirm password', exact: true }).fill(password);
   await page.getByRole('button', { name: 'Set password' }).click();
   await expect(page.getByText('Your password is set. You can sign in now.')).toBeVisible();
 }
@@ -51,8 +51,9 @@ export async function pick(page: Page, field: string, row: string | RegExp) {
   await page.getByText(row).first().click();
 }
 
-export async function choose(page: Page, group: string, option: string) {
-  await page.getByRole('radiogroup', { name: group }).getByRole('radio', { name: option }).click();
+export async function choose(page: Page, field: string, option: string) {
+  await page.getByRole('button', { name: field, exact: true }).click();
+  await page.getByText(option, { exact: true }).last().click();
 }
 
 /** Admin API session for arranging data the flow starts from. */

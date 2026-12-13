@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 test('a wrong password shows an error and stays on sign-in', async ({ page }) => {
   await page.goto('/sign-in');
   await page.getByLabel('Email or username').fill('nobody@example.test');
-  await page.getByLabel('Password').fill('not-the-password');
+  await page.getByRole('textbox', { name: 'Password', exact: true }).fill('not-the-password');
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByText(/is not correct|Too many attempts/)).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();

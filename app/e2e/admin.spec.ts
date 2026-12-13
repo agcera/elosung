@@ -14,7 +14,7 @@ test.beforeAll(async ({ browser }, info) => {
   page = await browser.newPage({ viewport, userAgent, deviceScaleFactor, isMobile, hasTouch, baseURL });
   await page.goto('/sign-in');
   await page.getByLabel('Email or username').fill(email!);
-  await page.getByLabel('Password').fill(password!);
+  await page.getByRole('textbox', { name: 'Password', exact: true }).fill(password!);
   await page.getByRole('button', { name: 'Sign in' }).click();
   await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
 });
