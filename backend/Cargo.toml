@@ -6,6 +6,9 @@ members = ["api"]
 [profile.dev.package."*"]
 debug = false
 
+[profile.release]
+strip = true
+
 [workspace.lints.rust]
 unsafe_code = "forbid"
 
