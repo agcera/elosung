@@ -29,8 +29,9 @@ export async function mailedLink(to: string): Promise<string> {
   for (let i = 0; i < 40; i++) {
     const messages = readFileSync(env.mailLog!, 'utf8').split('\n=====\n');
     const mine = messages.filter((m) => new RegExp(`^To: .*${to.replace(/[.+]/g, '\\$&')}`, 'm').test(m));
-    const body = mine.at(-1)?.replace(/=\r?\n/g, '').replace(/=3D/g, '=');
-    const link = body?.match(/https?:\/\/\S+?(\/(activate|reset-password)\?token=[A-Za-z0-9_-]+)/);
+    const link = mine
+      .map((m) => m.replace(/=\r?\n/g, '').replace(/=3D/g, '=').match(/https?:\/\/\S+?(\/(activate|reset-password)\?token=[A-Za-z0-9_-]+)/))
+      .findLast(Boolean);
     if (link) return link[1];
     await new Promise((r) => setTimeout(r, 250));
   }
@@ -53,7 +54,7 @@ export async function pick(page: Page, field: string, row: string | RegExp) {
 
 export async function choose(page: Page, field: string, option: string) {
   await page.getByRole('button', { name: field, exact: true }).click();
-  await page.getByText(option, { exact: true }).last().click();
+  await page.getByRole('dialog').getByRole('button', { name: option }).click();
 }
 
 /** Admin API session for arranging data the flow starts from. */
