@@ -8,6 +8,7 @@ use tracing_subscriber::{EnvFilter, prelude::*};
 const USAGE: &str = "usage:
   elosung-api              run the API server
   elosung-api migrate      apply database migrations and exit
+  elosung-api reset        drop all data and schema objects, then migrate (development only)
   elosung-api seed prod    company settings, main store and the first admin (SEED_ADMIN_EMAIL, SEED_ADMIN_NAME)
   elosung-api seed dev     prod seed plus sample data for development (empty database only)";
 
@@ -48,15 +49,18 @@ async fn run() -> Result<()> {
 
     let args: Vec<String> = std::env::args().skip(1).collect();
     let config = Config::from_env()?;
-    let migrate_only = args.first().map(String::as_str) == Some("migrate");
+    let migrate_only = matches!(args.first().map(String::as_str), Some("migrate" | "reset"));
     if migrate_only && config.migration_database_url.is_none() {
-        bail!("migrate needs MIGRATION_DATABASE_URL");
+        bail!("{} needs MIGRATION_DATABASE_URL", args[0]);
     }
     if let (true, Some(url)) = (
         config.run_migrations || migrate_only,
         &config.migration_database_url,
     ) {
         let owner = PgPoolOptions::new().max_connections(1).connect(url).await?;
+        if args.first().map(String::as_str) == Some("reset") {
+            seed::reset(&owner, config.cookie_secure).await?;
+        }
         MIGRATOR.run(&owner).await?;
         owner.close().await;
     }
@@ -86,6 +90,7 @@ async fn run() -> Result<()> {
             .await?;
         }
         Some("migrate") => println!("Migrations applied."),
+        Some("reset") => println!("Database emptied and migrations applied."),
         Some("seed") => {
             let company = seed::load_company(std::path::Path::new(
                 &std::env::var("SEED_COMPANY_FILE").unwrap_or_else(|_| "seeds/company.json".into()),

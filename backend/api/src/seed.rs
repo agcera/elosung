@@ -90,6 +90,45 @@ pub async fn prod(state: &AppState, company: &Company, admin: &Admin) -> Result<
         .map(Some)
 }
 
+/// Drops every table, view, function and type in the public schema, keeping the schema, its
+/// grants and default privileges, so migrations rebuild an empty database. Development only.
+pub async fn reset(owner: &sqlx::PgPool, cookie_secure: bool) -> Result<()> {
+    ensure!(
+        !cookie_secure,
+        "reset is for development databases only (COOKIE_SECURE is true)"
+    );
+    sqlx::raw_sql(
+        r#"DO $$
+DECLARE r record;
+BEGIN
+  FOR r IN SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+           WHERE n.nspname = 'public' AND c.relkind IN ('v', 'm')
+             AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid = c.oid AND d.deptype = 'e') LOOP
+    EXECUTE format('DROP VIEW IF EXISTS public.%I CASCADE', r.relname);
+  END LOOP;
+  FOR r IN SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+           WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p')
+             AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid = c.oid AND d.deptype = 'e') LOOP
+    EXECUTE format('DROP TABLE IF EXISTS public.%I CASCADE', r.relname);
+  END LOOP;
+  FOR r IN SELECT p.oid::regprocedure AS sig FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+           WHERE n.nspname = 'public'
+             AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid = p.oid AND d.deptype = 'e') LOOP
+    EXECUTE format('DROP FUNCTION IF EXISTS %s CASCADE', r.sig);
+  END LOOP;
+  FOR r IN SELECT t.typname FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace
+           WHERE n.nspname = 'public' AND t.typtype IN ('e', 'd', 'c') AND t.typrelid = 0
+             AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid = t.oid AND d.deptype = 'e') LOOP
+    EXECUTE format('DROP TYPE IF EXISTS public.%I CASCADE', r.typname);
+  END LOOP;
+END $$"#,
+    )
+    .execute(owner)
+    .await
+    .context("dropping database objects")?;
+    Ok(())
+}
+
 /// In-process API client: requests go through the real router, emails stay in memory.
 struct Api {
     router: Router,

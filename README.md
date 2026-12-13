@@ -26,7 +26,7 @@ Run `make` to list the shortcuts in the root `Makefile` (`make up`, `make api`, 
    ```
 
    Mailpit's inbox is at http://localhost:8025. Product images, attachments and issued invoice and proforma PDFs are kept in the storage bucket, not the database.
-3. Apply migrations and fill the database. `make seed-dev` loads the company data from `backend/seeds/company.json` and adds sample stores, products, stock, staff of every role, customers, sales, payments, proformas, expenses and quote requests, all made through the API. It prints the accounts and one password for all of them (set `SEED_DEV_PASSWORD` to choose it). It runs once, on an empty database, and refuses when `COOKIE_SECURE=true`. For only the company data and an admin activation link, use `make seed-prod SEED_ADMIN_EMAIL=you@example.com`:
+3. Apply migrations and fill the database. `make seed-dev` loads the company data from `backend/seeds/company.json` and adds sample stores, products, stock, staff of every role, customers, sales, payments, proformas, expenses and quote requests, all made through the API. It prints the accounts and one password for all of them (set `SEED_DEV_PASSWORD` to choose it). It runs once, on an empty database, and refuses when `COOKIE_SECURE=true`. `make db-reset` erases the local database (all tables and data) and re-applies migrations so you can seed again; it also refuses when `COOKIE_SECURE=true`. Files already in the storage bucket are left in place. For only the company data and an admin activation link, use `make seed-prod SEED_ADMIN_EMAIL=you@example.com`:
 
    ```bash
    make migrate
