@@ -39,6 +39,7 @@ pub fn router() -> Router<AppState> {
                 .layer(DefaultBodyLimit::max(MAX_IMAGE_BYTES + 1024)),
         )
         .route("/quote-requests", get(list_quote_requests))
+        .route("/quote-requests/{id}", get(get_quote_request))
         .route("/quote-requests/{id}/handled", post(mark_handled))
         .route("/public/site", get(public_site))
         .route("/public/products", get(public_products))
@@ -669,6 +670,7 @@ async fn create_quote_request(
                 to,
                 subject: format!("Quote request: {name}"),
                 text,
+                ..Default::default()
             },
         );
     }
@@ -686,6 +688,8 @@ pub struct QuoteRequestDto {
     pub items: Value,
     pub status: String,
     pub handled_by_name: Option<String>,
+    pub proforma_id: Option<Uuid>,
+    pub proforma_number: Option<String>,
     pub handled_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
 }
@@ -695,6 +699,28 @@ pub struct QuoteRequestQuery {
     pub status: Option<String>,
     pub page: Option<i64>,
     pub per_page: Option<i64>,
+}
+
+const SELECT_QUOTE: &str = "
+    SELECT q.id, q.name, q.phone, q.email, q.company, q.message, q.items, q.status::text AS status,
+           u.full_name AS handled_by_name, q.proforma_id, pf.number AS proforma_number, q.handled_at, q.created_at
+      FROM quote_requests q LEFT JOIN users u ON u.id = q.handled_by
+      LEFT JOIN proformas pf ON pf.id = q.proforma_id";
+
+async fn get_quote_request(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<QuoteRequestDto>> {
+    user.require(QUOTE_HANDLERS)?;
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "{SELECT_QUOTE} WHERE q.id = $1"
+    )))
+    .bind(id)
+    .fetch_optional(&state.db)
+    .await?
+    .map(Json)
+    .ok_or(ApiError::NotFound)
 }
 
 async fn list_quote_requests(
@@ -723,14 +749,12 @@ async fn list_quote_requests(
     .bind(&f.status)
     .fetch_one(&state.db)
     .await?;
-    let items = sqlx::query_as(
-        "SELECT q.id, q.name, q.phone, q.email, q.company, q.message, q.items, q.status::text AS status,
-                u.full_name AS handled_by_name, q.handled_at, q.created_at
-           FROM quote_requests q LEFT JOIN users u ON u.id = q.handled_by
+    let items = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "{SELECT_QUOTE}
           WHERE ($1::text IS NULL OR q.status::text = $1)
           ORDER BY q.created_at DESC
-          LIMIT $2 OFFSET $3",
-    )
+          LIMIT $2 OFFSET $3"
+    )))
     .bind(&f.status)
     .bind(pg.per_page())
     .bind(pg.offset())

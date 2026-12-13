@@ -484,6 +484,14 @@ async fn converting_a_proforma_line_blocks_its_cancellation(pool: PgPool) {
         fx.a.get(&format!("/proformas/{}", id(&pf.body)), &fx.mkt)
             .await;
     assert_eq!(p.body["status"], "CONVERTED");
+    assert!(p.body.get("sales").is_none(), "marketers do not see sales");
+    let p =
+        fx.a.get(&format!("/proformas/{}", id(&pf.body)), &fx.mgr)
+            .await;
+    let sales = p.body["sales"].as_array().unwrap();
+    assert_eq!(sales.len(), 1);
+    assert_eq!(sales[0]["id"], res.body["id"]);
+    assert_eq!(sales[0]["status"], "POSTED");
     let cancel =
         fx.a.post(
             &format!("/proformas/{}/cancel", id(&pf.body)),

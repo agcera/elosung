@@ -53,6 +53,7 @@ export function statusTone(status: string): Tone {
 export function Row({
   title,
   subtitle,
+  note,
   value,
   detail,
   badge,
@@ -60,6 +61,8 @@ export function Row({
 }: {
   title: string;
   subtitle?: string | null;
+  /** Free text (description, reason) shown last on one line; open the row for the full text. */
+  note?: string | null;
   value?: string;
   detail?: string | null;
   badge?: ReactNode;
@@ -74,6 +77,11 @@ export function Row({
         {subtitle ? (
           <Text style={[type.small, { color: color.muted }]} numberOfLines={4}>
             {subtitle}
+          </Text>
+        ) : null}
+        {note ? (
+          <Text style={[type.small, { color: color.muted }]} numberOfLines={1}>
+            {note}
           </Text>
         ) : null}
       </View>

@@ -79,7 +79,21 @@ pub struct ProformaDto {
     pub customer_phone: String,
     pub customer_tin: Option<String>,
     pub customer_location: Option<String>,
+    pub customer_email: Option<String>,
     pub lines: Vec<ProformaLine>,
+    /// Sales that convert this proforma's lines; omitted for marketers, who cannot see sales.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sales: Option<Vec<LinkedSale>>,
+}
+
+#[derive(Serialize, sqlx::FromRow)]
+pub struct LinkedSale {
+    pub id: Uuid,
+    pub number: Option<String>,
+    pub status: String,
+    pub store_name: String,
+    pub total: Decimal,
+    pub created_at: DateTime<Utc>,
 }
 
 const SELECT_PROFORMA: &str = "
@@ -109,11 +123,12 @@ pub async fn load(conn: &mut PgConnection, id: Uuid) -> ApiResult<ProformaDto> {
     .fetch_optional(&mut *conn)
     .await?;
     let summary = summary.ok_or(ApiError::NotFound)?;
-    let (customer_phone, customer_tin, customer_location): (
+    let (customer_phone, customer_tin, customer_location, customer_email): (
         String,
         Option<String>,
         Option<String>,
-    ) = sqlx::query_as("SELECT phone, tin, location FROM customers WHERE id = $1")
+        Option<String>,
+    ) = sqlx::query_as("SELECT phone, tin, location, email FROM customers WHERE id = $1")
         .bind(summary.customer_id)
         .fetch_one(&mut *conn)
         .await?;
@@ -137,7 +152,9 @@ pub async fn load(conn: &mut PgConnection, id: Uuid) -> ApiResult<ProformaDto> {
         customer_phone,
         customer_tin,
         customer_location,
+        customer_email,
         lines,
+        sales: None,
     })
 }
 
@@ -207,7 +224,30 @@ async fn get_one(
     user: AuthUser,
     Path(id): Path<Uuid>,
 ) -> ApiResult<Json<ProformaDto>> {
-    Ok(Json(load_scoped(&state, &user, id).await?))
+    let mut dto = load_scoped(&state, &user, id).await?;
+    if user.role != Role::Marketer {
+        // Managers see other stores' sales only once posted, as on the sales list.
+        let own_store = if user.role == Role::StoreManager {
+            user.store_id
+        } else {
+            None
+        };
+        dto.sales = Some(
+            sqlx::query_as(
+                "SELECT s.id, s.number, s.status::text AS status, st.name AS store_name, s.total, s.created_at
+                   FROM sales s JOIN stores st ON st.id = s.store_id
+                  WHERE EXISTS (SELECT 1 FROM sale_items si JOIN proforma_items pi ON pi.id = si.proforma_item_id
+                                 WHERE si.sale_id = s.id AND pi.proforma_id = $1)
+                    AND ($2::uuid IS NULL OR s.status <> 'DRAFT' OR s.store_id = $2)
+                  ORDER BY s.created_at",
+            )
+            .bind(id)
+            .bind(own_store)
+            .fetch_all(&state.db)
+            .await?,
+        );
+    }
+    Ok(Json(dto))
 }
 
 #[derive(Deserialize)]
@@ -226,6 +266,8 @@ pub struct CreateProforma {
     pub valid_days: Option<i64>,
     pub notes: Option<String>,
     pub items: Vec<LineInput>,
+    /// Website quote request this proforma answers; it is marked handled and linked.
+    pub quote_request_id: Option<Uuid>,
 }
 
 async fn create(
@@ -379,6 +421,25 @@ async fn create(
         .execute(&mut *tx)
         .await?;
     }
+    if let Some(quote) = req.quote_request_id {
+        let linked: Option<Uuid> = sqlx::query_scalar(
+            "UPDATE quote_requests
+                SET status = 'HANDLED', handled_by = coalesce(handled_by, $2), handled_at = coalesce(handled_at, now()), proforma_id = $3
+              WHERE id = $1 AND proforma_id IS NULL
+             RETURNING id",
+        )
+        .bind(quote)
+        .bind(user.id)
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await?;
+        if linked.is_none() {
+            return Err(ApiError::conflict(
+                "quote_already_converted",
+                "this quote request already has a proforma or does not exist",
+            ));
+        }
+    }
     let dto = load(&mut tx, id).await?;
     tx.commit().await?;
     let (archive_state, ctx) = (state.clone(), user.ctx.clone());
@@ -387,11 +448,35 @@ async fn create(
         let result = async {
             let issued = load(&mut *archive_state.db.acquire().await?, id).await?;
             let doc = archive::Doc::Proforma { proforma_id: id };
-            archive::fetch_or_store(&archive_state, &ctx, doc, pdf::proforma(&issued)).await
+            let pdf =
+                archive::fetch_or_store(&archive_state, &ctx, doc, pdf::proforma(&issued)).await?;
+            Ok::<_, ApiError>((issued, pdf))
         }
         .await;
-        if let Err(e) = result {
-            tracing::warn!(proforma_id = %id, error = ?e, "could not archive the proforma");
+        match result {
+            Ok((issued, pdf)) => {
+                let to: Vec<String> = issued.customer_email.iter().cloned().collect();
+                let name = issued
+                    .summary
+                    .company_name
+                    .as_deref()
+                    .unwrap_or(&issued.summary.customer_name);
+                for addr in to {
+                    let email = crate::email::templates::proforma(
+                        &addr,
+                        &issued.summary.language,
+                        &issued.summary.number,
+                        name,
+                        pdf.to_vec(),
+                    );
+                    if let Err(e) = archive_state.mailer.send(email).await {
+                        tracing::error!(proforma_id = %id, error = %e, "could not email the proforma");
+                    }
+                }
+            }
+            Err(e) => {
+                tracing::warn!(proforma_id = %id, error = ?e, "could not archive or email the proforma")
+            }
         }
     });
     Ok((StatusCode::CREATED, Json(dto)))

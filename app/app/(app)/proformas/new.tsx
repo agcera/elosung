@@ -1,30 +1,66 @@
-import { useRouter } from 'expo-router';
+import { useQuery } from '@tanstack/react-query';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
+import { ActivityIndicator } from 'react-native';
 
-import { qs } from '../../../src/api/client';
+import { api, qs } from '../../../src/api/client';
 import { useAction } from '../../../src/api/hooks';
-import type { Customer, Product, Proforma } from '../../../src/api/types';
+import type { Customer, Page, Product, Proforma, QuoteRequest } from '../../../src/api/types';
 import { money, qty } from '../../../src/format';
 import { fill, useI18n, type Language } from '../../../src/i18n';
 import { blankCustomer, customerBody, CustomerFieldsView, customerValid, type CustomerFields } from '../../../src/ui/CustomerForm';
-import { ActionError, KV, Row, Section, Segmented } from '../../../src/ui/data';
+import { color } from '../../../src/theme';
+import { ActionError, ErrorRetry, KV, Row, Section, Segmented } from '../../../src/ui/data';
 import { dec, isDecimal, localName, NumField, PickField, productSearch } from '../../../src/ui/form';
-import { Button, Field, Screen } from '../../../src/ui/kit';
+import { Banner, Button, Field, Screen } from '../../../src/ui/kit';
 
 type Line = { product: Product; qty: string };
 
 const qtyOk = (v: string) => isDecimal(v) && Number(dec(v)) > 0;
 
+type Initial = { quote: QuoteRequest; customer: Customer | null; lines: Line[] };
+
+/** With `?quote=<id>`: loads the website request, a customer with the same phone, and its products, then opens the form filled in. */
 export default function NewProformaScreen() {
+  const { quote: quoteId } = useLocalSearchParams<{ quote?: string }>();
+  const { t } = useI18n();
+  const initial = useQuery({
+    queryKey: ['proforma-from-quote', quoteId],
+    enabled: !!quoteId,
+    queryFn: async (): Promise<Initial> => {
+      const quote = await api<QuoteRequest>(`/quote-requests/${quoteId}`);
+      const digits = quote.phone.replace(/\D/g, '');
+      const found = await api<Page<Customer>>(`/customers${qs({ q: digits.slice(-9), per_page: 5 })}`);
+      const customer = found.items.find((c) => c.phone.replace(/\D/g, '').endsWith(digits.slice(-9))) ?? null;
+      const products = await Promise.allSettled(quote.items.map((i) => api<Product>(`/products/${i.product_id}`)));
+      const lines = products.flatMap((r, i) => (r.status === 'fulfilled' && r.value.current_price ? [{ product: r.value, qty: qty(quote.items[i].qty) }] : []));
+      return { quote, customer, lines };
+    },
+  });
+  if (!quoteId) return <ProformaForm />;
+  if (!initial.data) {
+    return (
+      <Screen title={t.proformas.new} back="/quote-requests">
+        {initial.isError ? <ErrorRetry error={initial.error} onRetry={() => initial.refetch()} /> : <ActivityIndicator color={color.brand} />}
+      </Screen>
+    );
+  }
+  return <ProformaForm initial={initial.data} />;
+}
+
+function ProformaForm({ initial }: { initial?: Initial }) {
   const { t, lang } = useI18n();
   const router = useRouter();
-  const [mode, setMode] = useState<'existing' | 'new'>('existing');
-  const [customer, setCustomer] = useState<Customer | null>(null);
-  const [newCustomer, setNewCustomer] = useState<CustomerFields>(blankCustomer);
+  const quote = initial?.quote;
+  const [mode, setMode] = useState<'existing' | 'new'>(quote && !initial.customer ? 'new' : 'existing');
+  const [customer, setCustomer] = useState<Customer | null>(initial?.customer ?? null);
+  const [newCustomer, setNewCustomer] = useState<CustomerFields>(() =>
+    quote ? { ...blankCustomer, full_name: quote.name, company_name: quote.company ?? '', phone: quote.phone, email: quote.email ?? '' } : blankCustomer,
+  );
   const [language, setLanguage] = useState<Language>(lang);
   const [days, setDays] = useState('');
-  const [notes, setNotes] = useState('');
-  const [lines, setLines] = useState<Line[]>([]);
+  const [notes, setNotes] = useState(quote?.message ?? '');
+  const [lines, setLines] = useState<Line[]>(initial?.lines ?? []);
   const [tried, setTried] = useState(false);
   const create = useAction<object, Proforma>('POST', '/proformas');
 
@@ -43,13 +79,20 @@ export default function NewProformaScreen() {
         valid_days: days.trim() ? Number(days) : undefined,
         notes: notes.trim() || null,
         items: lines.map((l) => ({ product_id: l.product.id, qty: dec(l.qty) })),
+        quote_request_id: quote?.id,
       },
       { onSuccess: (p) => router.replace(`/proformas/${p.id}`) },
     );
   };
 
   return (
-    <Screen title={t.proformas.new} back="/proformas">
+    <Screen title={t.proformas.new} back={quote ? '/quote-requests' : '/proformas'}>
+      {quote ? <Banner tone="info">{fill(t.proformas.fromQuote, { name: quote.name })}</Banner> : null}
+      {quote && initial.customer ? (
+        <Banner tone="warning">
+          {fill(t.proformas.matchedByPhone, { customer: initial.customer.company_name || initial.customer.full_name, name: quote.name })}
+        </Banner>
+      ) : null}
       <Section title={t.proformas.customer}>
         <Segmented
           value={mode}

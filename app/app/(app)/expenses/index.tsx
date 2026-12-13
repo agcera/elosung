@@ -24,6 +24,7 @@ export default function ExpensesScreen() {
   const [page, setPage] = useState(1);
   const [voiding, setVoiding] = useState<Expense | null>(null);
   const [files, setFiles] = useState<Expense | null>(null);
+  const [viewing, setViewing] = useState<Expense | null>(null);
   const categories = useApi<ExpenseCategory[]>('/expense-categories');
   const list = useApi<ExpensePage>(
     rangeOk(from, to) ? `/expenses${qs({ from, to, store_id: store, category_id: category, page, per_page: 25 })}` : null,
@@ -56,7 +57,9 @@ export default function ExpensesScreen() {
           <Row
             key={e.id}
             title={`${e.number} · ${lang === 'rw' ? e.category_rw : e.category_en}`}
-            subtitle={[date(e.expense_date), e.store_name, e.description, fill(t.expenses.recordedBy, { name: e.recorded_by_name }), e.void_reason].filter(Boolean).join(' · ')}
+            subtitle={[date(e.expense_date), e.store_name, fill(t.expenses.recordedBy, { name: e.recorded_by_name })].join(' · ')}
+            note={[e.description, e.void_reason].filter(Boolean).join(' · ')}
+            onPress={() => setViewing(e)}
             value={moneyShort(e.amount)}
             badge={
               <Toolbar>
@@ -74,6 +77,19 @@ export default function ExpensesScreen() {
         )}
       />
       {list.data ? <Pager page={page} perPage={list.data.per_page} total={list.data.total} onPage={setPage} /> : null}
+      <Sheet visible={!!viewing} title={viewing?.number ?? ''} onClose={() => setViewing(null)}>
+        {viewing ? (
+          <>
+            <KV label={t.expenses.category} value={lang === 'rw' ? viewing.category_rw : viewing.category_en} />
+            <KV label={t.common.amount} value={moneyShort(viewing.amount)} strong />
+            <KV label={t.common.date} value={date(viewing.expense_date)} />
+            <KV label={t.common.store} value={viewing.store_name} />
+            <KV label={t.expenses.recordedByLabel} value={viewing.recorded_by_name} />
+            <KV label={t.expenses.description} value={viewing.description} />
+            {viewing.void_reason ? <KV label={t.common.reason} value={viewing.void_reason} /> : null}
+          </>
+        ) : null}
+      </Sheet>
       <Sheet visible={!!files} title={`${t.attachments.title} · ${files?.number ?? ''}`} onClose={() => setFiles(null)}>
         {files ? <Attachments owner="expenses" id={files.id} /> : null}
       </Sheet>

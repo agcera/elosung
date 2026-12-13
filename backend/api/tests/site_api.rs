@@ -308,3 +308,50 @@ async fn quote_requests_are_stored_emailed_and_handled(pool: PgPool) {
     }
     assert_eq!(last, StatusCode::TOO_MANY_REQUESTS);
 }
+
+#[sqlx::test(migrator = "elosung_api::MIGRATOR")]
+async fn a_quote_request_becomes_a_proforma_emailed_to_the_customer(pool: PgPool) {
+    let fx = setup(pool).await;
+    let quote =
+        fx.a.call(
+            "POST",
+            "/public/quote-requests",
+            None,
+            Some(
+                json!({ "name": "Ann", "phone": "0788123456", "email": "ann@example.test",
+                         "items": [{ "product_id": fx.socket, "qty": "2" }] }),
+            ),
+            &[],
+        )
+        .await;
+    assert_eq!(quote.status, StatusCode::CREATED, "{:?}", quote.body);
+    let marketer = staff_token(&fx.a, &fx.admin, "MARKETER", "m@example.test", None).await;
+    let body = json!({ "new_customer": { "full_name": "Ann", "phone": "0788123456", "email": "ann@example.test" },
+                       "quote_request_id": id(&quote.body),
+                       "items": [{ "product_id": fx.socket, "qty": "2" }] });
+    let pf = fx.a.post("/proformas", &marketer, body.clone()).await;
+    assert_eq!(pf.status, StatusCode::CREATED, "{:?}", pf.body);
+
+    let handled = fx.a.get("/quote-requests?status=HANDLED", &marketer).await;
+    assert_eq!(
+        handled.body["items"][0]["proforma_number"],
+        pf.body["number"]
+    );
+    let again = fx.a.post("/proformas", &marketer, body).await;
+    assert_eq!(again.body["error"]["code"], "quote_already_converted");
+
+    let mail = fx.a.emails_to("ann@example.test").await;
+    assert_eq!(
+        mail.len(),
+        1,
+        "one proforma email; the refused one sends nothing"
+    );
+    let pdf = &mail[0].attachments[0];
+    assert_eq!(pdf.content_type, "application/pdf");
+    assert!(pdf.bytes.starts_with(b"%PDF"));
+    assert!(
+        mail[0]
+            .subject
+            .contains(pf.body["number"].as_str().unwrap())
+    );
+}

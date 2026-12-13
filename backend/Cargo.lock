@@ -904,6 +904,7 @@ dependencies = [
  "axum",
  "axum-extra",
  "barcoders",
+ "base64 0.22.1",
  "bytes",
  "chrono",
  "hex",

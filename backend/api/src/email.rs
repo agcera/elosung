@@ -5,16 +5,24 @@ use crate::config::{EmailConfig, SmtpConfig, SmtpTls};
 use anyhow::{Context, Result, bail};
 use lettre::{
     AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor,
-    message::{Mailbox, header::ContentType},
+    message::{Attachment, Mailbox, MultiPart, SinglePart, header::ContentType},
     transport::smtp::authentication::Credentials,
 };
 use serde_json::{Value, json};
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct OutgoingEmail {
     pub to: String,
     pub subject: String,
     pub text: String,
+    pub attachments: Vec<EmailAttachment>,
+}
+
+#[derive(Clone, Debug)]
+pub struct EmailAttachment {
+    pub file_name: String,
+    pub content_type: String,
+    pub bytes: Vec<u8>,
 }
 
 /// Builds the From mailbox from its parts so display names with commas
@@ -47,16 +55,29 @@ pub enum Mailer {
     Memory(Arc<Mutex<Vec<OutgoingEmail>>>),
 }
 
-/// Request body for Mailjet Send API v3.1: one plain-text message.
+/// Request body for Mailjet Send API v3.1: one plain-text message, with any attachments.
 fn mailjet_body(from: &str, from_name: &str, email: &OutgoingEmail) -> Value {
-    json!({
-        "Messages": [{
-            "From": { "Email": from, "Name": from_name },
-            "To": [{ "Email": email.to }],
-            "Subject": email.subject,
-            "TextPart": email.text,
-        }]
-    })
+    use base64::Engine;
+    let mut message = json!({
+        "From": { "Email": from, "Name": from_name },
+        "To": [{ "Email": email.to }],
+        "Subject": email.subject,
+        "TextPart": email.text,
+    });
+    if !email.attachments.is_empty() {
+        message["Attachments"] = email
+            .attachments
+            .iter()
+            .map(|a| {
+                json!({
+                    "ContentType": a.content_type,
+                    "Filename": a.file_name,
+                    "Base64Content": base64::engine::general_purpose::STANDARD.encode(&a.bytes),
+                })
+            })
+            .collect();
+    }
+    json!({ "Messages": [message] })
 }
 
 /// Ok with the message id when Mailjet accepted the message, else the reason it gave.
@@ -149,12 +170,21 @@ impl Mailer {
                 Ok(())
             }
             Self::Smtp { transport, from } => {
-                let msg = Message::builder()
+                let builder = Message::builder()
                     .from(from.clone())
                     .to(email.to.parse().context("invalid recipient address")?)
-                    .subject(email.subject)
-                    .header(ContentType::TEXT_PLAIN)
-                    .body(email.text)?;
+                    .subject(email.subject);
+                let msg = if email.attachments.is_empty() {
+                    builder.header(ContentType::TEXT_PLAIN).body(email.text)?
+                } else {
+                    let mut parts = MultiPart::mixed().singlepart(SinglePart::plain(email.text));
+                    for a in email.attachments {
+                        let kind = ContentType::parse(&a.content_type)
+                            .context("invalid attachment type")?;
+                        parts = parts.singlepart(Attachment::new(a.file_name).body(a.bytes, kind));
+                    }
+                    builder.multipart(parts)?
+                };
                 transport.send(msg).await.context("smtp send failed")?;
                 tracing::info!("email sent via smtp");
                 Ok(())
@@ -169,7 +199,34 @@ impl Mailer {
 
 /// Email bodies in the recipient's language. Kinyarwanda text needs native-speaker review.
 pub mod templates {
-    use super::OutgoingEmail;
+    use super::{EmailAttachment, OutgoingEmail};
+
+    pub fn proforma(to: &str, lang: &str, number: &str, name: &str, pdf: Vec<u8>) -> OutgoingEmail {
+        let (subject, text) = match lang {
+            "rw" => (
+                format!("Proforma {number} — E,Losung Ltd"),
+                format!(
+                    "Muraho {name},\n\nMurakoze kutugana. Mubona proforma {number} iri kuri ubu butumwa. Niba mufite ikibazo cyangwa mwifuza guhindura ikintu, mudusubize kuri ubu butumwa cyangwa muduhamagare.\n\nE,Losung Ltd"
+                ),
+            ),
+            _ => (
+                format!("Proforma {number} — E,Losung Ltd"),
+                format!(
+                    "Hello {name},\n\nThank you for your interest. Please find proforma {number} attached. If you have any questions or would like changes, reply to this email or call us.\n\nE,Losung Ltd"
+                ),
+            ),
+        };
+        OutgoingEmail {
+            to: to.into(),
+            subject,
+            text,
+            attachments: vec![EmailAttachment {
+                file_name: format!("{number}.pdf"),
+                content_type: "application/pdf".into(),
+                bytes: pdf,
+            }],
+        }
+    }
 
     pub fn activation(to: &str, lang: &str, link: &str) -> OutgoingEmail {
         let (subject, text) = match lang {
@@ -190,6 +247,7 @@ pub mod templates {
             to: to.into(),
             subject: subject.into(),
             text,
+            ..Default::default()
         }
     }
 
@@ -212,6 +270,7 @@ pub mod templates {
             to: to.into(),
             subject: subject.into(),
             text,
+            ..Default::default()
         }
     }
 }
@@ -232,6 +291,7 @@ mod tests {
             to: "ann@example.test".into(),
             subject: "Activate".into(),
             text: "Open the link".into(),
+            ..Default::default()
         }
     }
 

@@ -2,14 +2,17 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { ActivityIndicator, Text } from 'react-native';
 
-import { qs } from '../../../src/api/client';
+import { useQueryClient } from '@tanstack/react-query';
+import { randomUUID } from 'expo-crypto';
+
+import { api, qs } from '../../../src/api/client';
 import { useAction, useApi } from '../../../src/api/hooks';
 import type { Customer, Proforma, Sale } from '../../../src/api/types';
 import { useUser } from '../../../src/auth/AuthProvider';
 import { fill, useI18n } from '../../../src/i18n';
 import { color, type } from '../../../src/theme';
 import { blankCustomer, customerBody, CustomerFieldsView, customerValid, type CustomerFields } from '../../../src/ui/CustomerForm';
-import { ActionError, ErrorRetry, Section, Segmented } from '../../../src/ui/data';
+import { ActionError, Check, ErrorRetry, Section, Segmented, Toolbar } from '../../../src/ui/data';
 import { PickField, StoreSelect } from '../../../src/ui/form';
 import { Button, Field, Screen } from '../../../src/ui/kit';
 import { linesBody, linesValid, SaleLinesEditor, useLineStock, type DraftLine } from '../../../src/ui/SaleLines';
@@ -44,6 +47,8 @@ function proformaLines(p: Proforma): DraftLine[] {
       price: l.unit_price,
       qty: l.remaining_qty,
       proforma_item_id: l.id,
+      proforma_number: p.number,
+      quoted_price: l.unit_price,
     }));
 }
 
@@ -60,11 +65,16 @@ function NewSaleForm({ customer: presetCustomer, proforma }: { customer: Custome
   const [lines, setLines] = useState<DraftLine[]>(() => (proforma ? proformaLines(proforma) : []));
   const stock = useLineStock();
   const [tried, setTried] = useState(false);
+  const [confirmed, setConfirmed] = useState(false);
+  const [acceptQuote, setAcceptQuote] = useState(false);
+  const [posting, setPosting] = useState(false);
+  const linked = lines.some((l) => l.proforma_item_id);
   const create = useAction<object, Sale>('POST', '/sales');
+  const qc = useQueryClient();
   const customer = picked ?? presetCustomer;
   const storeId = admin ? store || null : user.store_id;
 
-  const submit = () => {
+  const submit = (postNow: boolean) => {
     setTried(true);
     const customerOk = mode === 'existing' ? !!customer : customerValid(newCustomer);
     if (!customerOk || !storeId || !linesValid(lines, stock.available)) return;
@@ -72,10 +82,27 @@ function NewSaleForm({ customer: presetCustomer, proforma }: { customer: Custome
       {
         ...(mode === 'existing' ? { customer_id: customer?.id } : { new_customer: customerBody(newCustomer, false) }),
         store_id: admin ? storeId : undefined,
-        notes: notes.trim() || (proforma ? fill(t.sales.fromProforma, { number: proforma.number }) : null),
+        notes: notes.trim() || (proforma && lines.some((l) => l.proforma_item_id) ? fill(t.sales.fromProforma, { number: proforma.number }) : null),
         items: linesBody(lines),
       },
-      { onSuccess: (s) => router.replace(`/sales/${s.id}`) },
+      {
+        onSuccess: async (s) => {
+          if (!postNow) return router.replace(`/sales/${s.id}`);
+          setPosting(true);
+          try {
+            await api(`/sales/${s.id}/post`, {
+              method: 'POST',
+              headers: { 'Idempotency-Key': randomUUID() },
+              json: { batches_confirmed: true, accept_quote_price_changes: acceptQuote },
+            });
+            await qc.invalidateQueries();
+            router.replace(`/sales/${s.id}`);
+          } catch {
+            await qc.invalidateQueries();
+            router.replace(`/sales/${s.id}?post_failed=1`);
+          }
+        },
+      },
     );
   };
 
@@ -114,7 +141,12 @@ function NewSaleForm({ customer: presetCustomer, proforma }: { customer: Custome
       <Section>
         <Field label={fill(t.common.optional, { label: t.common.notes })} value={notes} onChangeText={setNotes} multiline />
         <ActionError error={create.error} />
-        <Button label={t.sales.saveDraft} busy={create.isPending} onPress={submit} />
+        <Check label={t.sales.batchesConfirm} value={confirmed} onChange={setConfirmed} />
+        {linked ? <Check label={t.sales.acceptQuote} value={acceptQuote} onChange={setAcceptQuote} /> : null}
+        <Toolbar>
+          <Button label={t.sales.createAndPost} busy={create.isPending || posting} disabled={!confirmed} onPress={() => submit(true)} />
+          <Button variant="secondary" label={t.sales.saveDraft} busy={create.isPending && !posting} onPress={() => submit(false)} />
+        </Toolbar>
       </Section>
     </Screen>
   );

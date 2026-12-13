@@ -330,6 +330,12 @@ export const rw: Dictionary = {
     record: 'Andika ubwishyu',
   },
   sales: {
+    createAndPost: 'Kora kandi wemeze fagitire',
+    postFailed: 'Igurisha ryabitswe nk’agateganyo ariko ntiryashoboye kwemezwa. Reba ibiri hasi hanyuma wongere uryemeze.',
+    quotedToday: 'Igiciro cyatanzwe {quoted} · uyu munsi {today}',
+    quotedSame: 'Igiciro cyatanzwe {quoted} · ntikirahinduka',
+    linkedTo: 'Bifitanye isano na proforma {number}. Kugurisha iyi mirongo bigabanya ibisigaye kuri yo.',
+    unlink: 'Kuraho isano na proforma',
     useOldest: 'Koresha ibya kera mbere',
     batchesHint: 'Hitamo ibyiciro gusa iyo ibicuruzwa bitanzwe bivuye ku iranguro runaka. Ubundi hafatwa ibyiciro bya kera mbere.',
     batchOver: 'Muri iki cyiciro harimo {qty} gusa.',
@@ -385,6 +391,8 @@ export const rw: Dictionary = {
     none: 'Nta busabe butegereje.',
   },
   payments: {
+    proof: 'Gihamya y’ubwishyu (inyemezabwishyu, ifoto cyangwa PDF)',
+    uploadFailed: 'Ubwishyu bwabitswe, ariko dosiye y’igihamya ntiyoherejwe. Ongera uyishyireho hasi.',
     title: 'Ubwishyu',
     new: 'Andika ubwishyu',
     debts: 'Ababereyemo',
@@ -402,6 +410,7 @@ export const rw: Dictionary = {
     reverseIntro: 'Fagitire bwishyuye zisubira kuba zitishyuwe.',
   },
   expenses: {
+    recordedByLabel: 'Byanditswe na',
     title: 'Amafaranga yakoreshejwe',
     new: 'Andika ayakoreshejwe',
     category: 'Icyiciro',
@@ -483,6 +492,9 @@ export const rw: Dictionary = {
     nameRw: 'Izina (Ikinyarwanda)',
   },
   proformas: {
+    matchedByPhone: 'Umukiriya {customer} yahiswemo kuko nimero ya telefone ihuye. Reba ko ari we {name}; PDF yoherezwa kuri email y’umukiriya yabitswe.',
+    fromQuote: 'Byujujwe hakurikijwe icyifuzo cya {name} cyo ku rubuga. Reba kandi uhindure icyo ari cyo cyose mbere yo kuyitanga; kuyitanga bituma icyifuzo kibarwa nk’icyakozwe. Umukiriya ufite email ahabwa PDF kuri email.',
+    sales: 'Ibyagurishijwe bivuye kuri iyi proforma',
     title: 'Proforma',
     new: 'Proforma nshya',
     customer: 'Umukiriya',
@@ -553,6 +565,9 @@ export const rw: Dictionary = {
     saved: 'Byabitswe.',
   },
   quoteRequests: {
+    toProforma: 'Kora proforma',
+    openProforma: 'Fungura proforma',
+    proforma: 'Proforma',
     title: 'Abasaba ibiciro',
     NEW: 'Bishya',
     HANDLED: 'Byakozweho',

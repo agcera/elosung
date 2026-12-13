@@ -354,6 +354,12 @@ fn cases(s: &Scenario) -> Vec<Case> {
         ),
         c("GET", "/quote-requests", none(), "AK"),
         c(
+            "GET",
+            format!("/quote-requests/{}", s.quote_request),
+            none(),
+            "AK",
+        ),
+        c(
             "POST",
             format!("/quote-requests/{}/handled", s.quote_request),
             Some(json!({})),

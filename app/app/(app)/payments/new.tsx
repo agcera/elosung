@@ -2,6 +2,8 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { ActivityIndicator, Text } from 'react-native';
 
+import { useQueryClient } from '@tanstack/react-query';
+
 import { qs } from '../../../src/api/client';
 import { useAction, useApi } from '../../../src/api/hooks';
 import type { Customer, Payment, PaymentMethod, Statement } from '../../../src/api/types';
@@ -11,6 +13,7 @@ import { fill, useI18n } from '../../../src/i18n';
 import { color, type } from '../../../src/theme';
 import { ActionError, Check, KV, Section, Segmented } from '../../../src/ui/data';
 import { dateProblem, dec, DateField, isDecimal, NumField, PickField, StoreSelect, today } from '../../../src/ui/form';
+import { PendingFiles, uploadAttachment, type PickedFile } from '../../../src/ui/Attachments';
 import { Banner, Button, Field, Screen } from '../../../src/ui/kit';
 
 const METHODS: PaymentMethod[] = ['CASH', 'MOBILE_MONEY', 'BANK', 'CHEQUE'];
@@ -28,6 +31,9 @@ export default function NewPaymentScreen() {
   const [amount, setAmount] = useState('');
   const [method, setMethod] = useState<PaymentMethod>('CASH');
   const [reference, setReference] = useState('');
+  const [proof, setProof] = useState<PickedFile[]>([]);
+  const [uploading, setUploading] = useState(false);
+  const qc = useQueryClient();
   const [paidOn, setPaidOn] = useState(today());
   const [notes, setNotes] = useState('');
   const [store, setStore] = useState('');
@@ -60,7 +66,14 @@ export default function NewPaymentScreen() {
               .filter(([, v]) => isDecimal(v) && Number(dec(v)) > 0)
               .map(([sale_id, v]) => ({ sale_id, amount: dec(v) })),
       },
-      { onSuccess: (p) => router.replace(`/payments/${p.id}`) },
+      {
+        onSuccess: async (p) => {
+          setUploading(true);
+          const failed = (await Promise.allSettled(proof.map((f) => uploadAttachment('payments', p.id, f)))).some((r) => r.status === 'rejected');
+          await qc.invalidateQueries();
+          router.replace(`/payments/${p.id}${failed ? '?upload_failed=1' : ''}`);
+        },
+      },
     );
   };
 
@@ -103,6 +116,7 @@ export default function NewPaymentScreen() {
         {method !== 'CASH' ? (
           <Field label={fill(t.common.optional, { label: t.payments.reference })} hint={t.payments.referenceHint} value={reference} onChangeText={setReference} />
         ) : null}
+        <PendingFiles label={fill(t.common.optional, { label: t.payments.proof })} files={proof} onChange={setProof} />
         <DateField label={t.payments.paidAt} value={paidOn} onChange={setPaidOn} max={today()} />
         {admin ? (
           <>
@@ -139,7 +153,7 @@ export default function NewPaymentScreen() {
       <Section>
         <Field label={fill(t.common.optional, { label: t.common.notes })} value={notes} onChangeText={setNotes} multiline />
         <ActionError error={record.error} />
-        <Button label={t.common.save} busy={record.isPending} onPress={submit} />
+        <Button label={t.common.save} busy={record.isPending || uploading} onPress={submit} />
       </Section>
     </Screen>
   );

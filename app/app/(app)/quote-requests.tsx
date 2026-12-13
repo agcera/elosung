@@ -1,9 +1,11 @@
+import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { Linking, View } from 'react-native';
 
 import { qs } from '../../src/api/client';
 import { useAction, useApi } from '../../src/api/hooks';
 import type { Page, QuoteRequest } from '../../src/api/types';
+import { useUser } from '../../src/auth/AuthProvider';
 import { dateTime, qty } from '../../src/format';
 import { useI18n } from '../../src/i18n';
 import { space } from '../../src/theme';
@@ -63,6 +65,8 @@ function Details({ request: r, onClose }: { request: QuoteRequest; onClose: () =
   const { t } = useI18n();
   const q = t.quoteRequests;
   const handled = useAction<void>('POST', `/quote-requests/${r.id}/handled`);
+  const router = useRouter();
+  const user = useUser();
   return (
     <Sheet visible title={r.name} onClose={onClose}>
       <View style={{ gap: space.sm }}>
@@ -74,13 +78,19 @@ function Details({ request: r, onClose }: { request: QuoteRequest; onClose: () =
           <KV key={i.product_id} label={i.name} value={qty(i.qty)} />
         ))}
         {r.message ? <KV label={q.message} value={r.message} /> : null}
+        {r.proforma_number ? <KV label={q.proforma} value={r.proforma_number} /> : null}
         {r.status === 'HANDLED' ? <KV label={q.handledBy} value={`${r.handled_by_name ?? ''} · ${r.handled_at ? dateTime(r.handled_at) : ''}`} /> : null}
         <ActionError error={handled.error} />
         <Toolbar>
           <Button variant="secondary" label={q.call} onPress={() => Linking.openURL(`tel:${r.phone.replace(/\s/g, '')}`)} />
           {r.email ? <Button variant="secondary" label={q.reply} onPress={() => Linking.openURL(`mailto:${r.email}`)} /> : null}
+          {r.proforma_id ? (
+            <Button variant="secondary" label={q.openProforma} onPress={() => { onClose(); router.push(`/proformas/${r.proforma_id}`); }} />
+          ) : user.role === 'MARKETER' ? (
+            <Button label={q.toProforma} onPress={() => { onClose(); router.push(`/proformas/new?quote=${r.id}`); }} />
+          ) : null}
           {r.status === 'NEW' ? (
-            <Button label={q.markHandled} busy={handled.isPending} onPress={() => handled.mutate(undefined, { onSuccess: onClose })} />
+            <Button variant="secondary" label={q.markHandled} busy={handled.isPending} onPress={() => handled.mutate(undefined, { onSuccess: onClose })} />
           ) : null}
         </Toolbar>
       </View>

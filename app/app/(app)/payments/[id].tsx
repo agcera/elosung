@@ -13,7 +13,7 @@ import { Badge, ErrorRetry, KV, ReasonDialog, Row, Section, statusTone, Toolbar 
 import { Banner, Button, Screen } from '../../../src/ui/kit';
 
 export default function PaymentScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, upload_failed } = useLocalSearchParams<{ id: string; upload_failed?: string }>();
   const { t } = useI18n();
   const user = useUser();
   const router = useRouter();
@@ -47,6 +47,7 @@ export default function PaymentScreen() {
           <Row key={a.sale_id} title={a.invoice_number} value={money(a.amount)} onPress={() => router.push(`/sales/${a.sale_id}`)} />
         ))}
       </Section>
+      {upload_failed ? <Banner tone="warning">{t.payments.uploadFailed}</Banner> : null}
       {canSeeAttachments(user, [p.store_id]) ? <Attachments owner="payments" id={p.id} /> : null}
       {p.status === 'POSTED' && user.role === 'ADMIN' ? (
         <Toolbar>

@@ -4,10 +4,15 @@ import { useEffect, useState } from 'react';
 
 import { api, qs } from './client';
 
+/** A product's current price, and its quantity in one store when a store is given. */
+export function useProductAt(productId: string, storeId: string | null | undefined) {
+  return useApi<{ quantity: string; current_price: string | null }>(`/products/${productId}${qs({ store_id: storeId || undefined })}`).data;
+}
+
 /** A product's quantity in one store (null while loading or without a store). */
 export function useStoreQty(productId: string, storeId: string | null | undefined) {
-  const res = useApi<{ quantity: string }>(storeId ? `/products/${productId}${qs({ store_id: storeId })}` : null);
-  return res.data ? Number(res.data.quantity) : null;
+  const p = useProductAt(productId, storeId);
+  return storeId && p ? Number(p.quantity) : null;
 }
 
 /** Search text to send to the API: trimmed, and only once typing pauses for `ms`. */

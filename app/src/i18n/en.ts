@@ -327,6 +327,12 @@ export const en = {
     record: 'Record payment',
   },
   sales: {
+    createAndPost: 'Create and post invoice',
+    postFailed: 'The sale was saved as a draft but could not be posted. Check the details below and post it again.',
+    quotedToday: 'Quoted {quoted} · today {today}',
+    quotedSame: 'Quoted {quoted} · same today',
+    linkedTo: 'Linked to proforma {number}. Selling these lines reduces what is left on it.',
+    unlink: 'Unlink from proforma',
     useOldest: 'Use oldest first',
     batchesHint: 'Only choose batches when the goods handed over come from a specific delivery. Otherwise stock is taken from the oldest batches first.',
     batchOver: 'Only {qty} in this batch.',
@@ -382,6 +388,8 @@ export const en = {
     none: 'No requests waiting.',
   },
   payments: {
+    proof: 'Proof of payment (receipt, screenshot or PDF)',
+    uploadFailed: 'The payment was saved, but a proof file did not upload. Attach it again below.',
     title: 'Payments',
     new: 'Record payment',
     debts: 'Who owes',
@@ -399,6 +407,7 @@ export const en = {
     reverseIntro: 'The invoices it paid become unpaid again.',
   },
   expenses: {
+    recordedByLabel: 'Recorded by',
     title: 'Expenses',
     new: 'Record expense',
     category: 'Category',
@@ -480,6 +489,9 @@ export const en = {
     nameRw: 'Name (Kinyarwanda)',
   },
   proformas: {
+    matchedByPhone: 'Customer {customer} was picked because the phone number matches. Check it is the same person as {name}; the PDF goes to the customer’s saved email.',
+    fromQuote: 'Filled in from the website request by {name}. Check and change anything before issuing; issuing marks the request handled. A customer with an email gets the PDF by email.',
+    sales: 'Sales from this proforma',
     title: 'Proformas',
     new: 'New proforma',
     customer: 'Customer',
@@ -550,6 +562,9 @@ export const en = {
     saved: 'Settings saved.',
   },
   quoteRequests: {
+    toProforma: 'Make a proforma',
+    openProforma: 'Open proforma',
+    proforma: 'Proforma',
     title: 'Quote requests',
     NEW: 'New',
     HANDLED: 'Handled',

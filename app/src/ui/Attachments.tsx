@@ -39,6 +39,53 @@ function size(bytes: number): string {
 }
 
 /** Files attached to a document: list, download, upload; admins can remove one from the list. */
+/** A file chosen on the device, not yet uploaded. */
+export type PickedFile = { name: string; blob: Blob; type: string };
+
+/** Opens the file picker; null when cancelled. Throws FileTooLarge over the limit. */
+export async function pickAttachment(): Promise<PickedFile | null> {
+  const picked = await DocumentPicker.getDocumentAsync({ type: TYPES, copyToCacheDirectory: true });
+  const asset = picked.canceled ? null : picked.assets[0];
+  if (!asset) return null;
+  const blob = await (await fetch(asset.uri)).blob();
+  if (blob.size > MAX_ATTACHMENT_BYTES) throw new FileTooLarge();
+  return { name: asset.name, blob, type: asset.mimeType || blob.type || 'application/octet-stream' };
+}
+
+export function uploadAttachment(owner: AttachmentOwner, id: string, f: PickedFile) {
+  return api(`/${owner}/${id}/attachments${qs({ file_name: f.name })}`, { method: 'POST', body: f.blob, headers: { 'Content-Type': f.type } });
+}
+
+/** Files to attach once the document is saved (used on "new" forms). */
+export function PendingFiles({ label, files, onChange }: { label: string; files: PickedFile[]; onChange: (f: PickedFile[]) => void }) {
+  const { t } = useI18n();
+  const [tooLarge, setTooLarge] = useState(false);
+  const add = async () => {
+    setTooLarge(false);
+    try {
+      const f = await pickAttachment();
+      if (f) onChange([...files, f]);
+    } catch (e) {
+      if (e instanceof FileTooLarge) setTooLarge(true);
+      else throw e;
+    }
+  };
+  return (
+    <Section title={label} action={<Button variant="secondary" label={t.attachments.add} onPress={add} />}>
+      <Text style={[type.small, { color: color.muted }]}>{t.attachments.hint}</Text>
+      {tooLarge ? <Banner tone="danger">{t.attachments.tooLarge}</Banner> : null}
+      {files.map((f, i) => (
+        <Row
+          key={`${f.name}-${i}`}
+          title={f.name}
+          subtitle={size(f.blob.size)}
+          badge={<Button variant="ghost" label={t.attachments.remove} onPress={() => onChange(files.filter((_, j) => j !== i))} />}
+        />
+      ))}
+    </Section>
+  );
+}
+
 export function Attachments({ owner, id }: { owner: AttachmentOwner; id: string }) {
   const { t } = useI18n();
   const me = useUser();
@@ -67,16 +114,8 @@ export function Attachments({ owner, id }: { owner: AttachmentOwner; id: string 
 
   const add = () =>
     run(async () => {
-      const picked = await DocumentPicker.getDocumentAsync({ type: TYPES, copyToCacheDirectory: true });
-      const asset = picked.canceled ? null : picked.assets[0];
-      if (!asset) return;
-      const blob = await (await fetch(asset.uri)).blob();
-      if (blob.size > MAX_ATTACHMENT_BYTES) throw new FileTooLarge();
-      await api(`${path}${qs({ file_name: asset.name })}`, {
-        method: 'POST',
-        body: blob,
-        headers: { 'Content-Type': asset.mimeType || blob.type || 'application/octet-stream' },
-      });
+      const f = await pickAttachment();
+      if (f) await uploadAttachment(owner, id, f);
     });
 
   const download = (a: Attachment) => run(() => saveFile(`/attachments/${a.id}`, a.file_name, a.content_type));

@@ -2,14 +2,14 @@ import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Text, View } from 'react-native';
 
 import { qs } from '../api/client';
-import { useApi, useStoreQty } from '../api/hooks';
+import { useApi, useProductAt } from '../api/hooks';
 import type { BatchStock, Page, Product, SaleLine } from '../api/types';
 import { date, money, qty as fmtQty } from '../format';
 import { fill, useI18n } from '../i18n';
 import { color, space, type } from '../theme';
 import { Section, Sheet, Toolbar } from './data';
 import { dec, isDecimal, localName, NumField, PickField, productSearch } from './form';
-import { Button } from './kit';
+import { Banner, Button } from './kit';
 
 export type DraftLine = {
   product_id: string;
@@ -19,6 +19,9 @@ export type DraftLine = {
   price: string | null;
   qty: string;
   proforma_item_id?: string | null;
+  proforma_number?: string | null;
+  /** Price on the proforma; the sale itself charges today's price. */
+  quoted_price?: string | null;
   /** Explicit batches; absent means the server takes the oldest batches first. */
   batches?: { batch_id: string; batch_no: string; qty: string }[];
 };
@@ -63,19 +66,33 @@ export function lineCalc(q: string, price: string | null | undefined) {
   return `${fmtQty(dec(q))} × ${money(price)} = ${money(String(Number(dec(q)) * Number(price)))}`;
 }
 
-/** Store stock before and after this line, in red when the store holds too little. */
-function LineStockText({ line, want, storeId, report }: { line: DraftLine; want: number; storeId: string | null; report: LineStock['report'] }) {
+/** Today's price (with the quoted one for proforma lines), line total, and store stock before and after. */
+function LineInfo({ line, want, storeId, report }: { line: DraftLine; want: number; storeId: string | null; report: LineStock['report'] }) {
   const { t } = useI18n();
-  const have = useStoreQty(line.product_id, storeId);
+  const at = useProductAt(line.product_id, storeId);
+  const have = storeId && at ? Number(at.quantity) : null;
   useEffect(() => report(line.product_id, have), [have, line.product_id, report]);
-  if (have === null) return null;
-  if (want > have) {
-    return <Text style={[type.small, { color: color.danger }]}>{fill(t.sales.notEnough, { qty: fmtQty(String(have)), unit: line.unit })}</Text>;
-  }
+  const price = at ? at.current_price : line.price;
+  const quoteDiffers = !!line.quoted_price && !!price && Number(line.quoted_price) !== Number(price);
+  const calc = lineCalc(line.qty, price);
   return (
-    <Text style={[type.small, { color: color.muted }]}>
-      {fill(t.sales.stockAfter, { before: fmtQty(String(have)), after: fmtQty(String(have - want)), unit: line.unit })}
-    </Text>
+    <>
+      {line.quoted_price ? (
+        <Text style={[type.small, { color: quoteDiffers ? color.warning : color.muted }]}>
+          {fill(quoteDiffers ? t.sales.quotedToday : t.sales.quotedSame, { quoted: money(line.quoted_price), today: price ? money(price) : '—' })}
+        </Text>
+      ) : price ? (
+        <Text style={[type.small, { color: color.muted }]}>{`${t.sales.unitPrice}: ${money(price)}`}</Text>
+      ) : null}
+      {calc ? <Text style={[type.label, { color: color.ink }]}>{calc}</Text> : null}
+      {have === null ? null : want > have ? (
+        <Text style={[type.small, { color: color.danger }]}>{fill(t.sales.notEnough, { qty: fmtQty(String(have)), unit: line.unit })}</Text>
+      ) : (
+        <Text style={[type.small, { color: color.muted }]}>
+          {fill(t.sales.stockAfter, { before: fmtQty(String(have)), after: fmtQty(String(have - want)), unit: line.unit })}
+        </Text>
+      )}
+    </>
   );
 }
 
@@ -94,6 +111,8 @@ export function fromSaleLine(l: SaleLine): DraftLine {
     price: l.unit_price,
     qty: fmtQty(l.qty),
     proforma_item_id: l.proforma_item_id,
+    proforma_number: l.proforma_number,
+    quoted_price: l.quoted_unit_price,
   };
 }
 
@@ -126,16 +145,25 @@ export function SaleLinesEditor({
   const want = asked(lines);
   const setLine = (i: number, patch: Partial<DraftLine>) => onChange(lines.map((l, j) => (j === i ? { ...l, ...patch } : l)));
 
+  const linked = [...new Set(lines.filter((l) => l.proforma_item_id).map((l) => l.proforma_number ?? ''))];
+  const unlink = () => onChange(lines.map((l) => ({ ...l, proforma_item_id: null, proforma_number: null, quoted_price: null })));
   return (
     <Section title={t.sales.items}>
+      {linked.length ? (
+        <>
+          <Banner tone="info">{fill(t.sales.linkedTo, { number: linked.filter(Boolean).join(', ') })}</Banner>
+          <Toolbar>
+            <Button variant="secondary" label={t.sales.unlink} onPress={unlink} />
+          </Toolbar>
+        </>
+      ) : null}
       {lines.map((l, i) => (
         <Section
           key={`${l.product_id}-${i}`}
           title={localName(lang, l)}
           action={<Button variant="ghost" label={t.common.remove} onPress={() => onChange(lines.filter((_, j) => j !== i))} />}
         >
-          {l.price ? <Text style={[type.small, { color: color.muted }]}>{`${t.sales.unitPrice}: ${money(l.price)}`}</Text> : null}
-          <LineStockText line={l} want={want[l.product_id] ?? 0} storeId={storeId} report={stock.report} />
+          <LineInfo line={l} want={want[l.product_id] ?? 0} storeId={storeId} report={stock.report} />
           <NumField
             label={`${t.common.qty} (${l.unit})`}
             value={l.qty}
@@ -145,7 +173,6 @@ export function SaleLinesEditor({
           <Text style={[type.small, { color: color.muted }]}>
             {l.batches ? l.batches.map((b) => `${b.batch_no}: ${b.qty}`).join(' · ') : t.sales.batchesFifo}
           </Text>
-          {lineCalc(l.qty, l.price) ? <Text style={[type.label, { color: color.ink }]}>{lineCalc(l.qty, l.price)}</Text> : null}
           {!batchSumOk(l) ? <Text style={[type.small, { color: color.danger }]}>{fill(t.sales.batchSum, { qty: l.qty })}</Text> : null}
           <Toolbar>
             <Button variant="secondary" label={t.sales.changeBatches} disabled={!storeId || !qtyOk(l.qty)} onPress={() => setChoosing(i)} />

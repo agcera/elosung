@@ -73,6 +73,20 @@ function ProformaView({ proforma: p }: { proforma: Proforma }) {
         ))}
         <KV label={t.common.total} value={money(p.total)} strong />
       </Section>
+      {p.sales?.length ? (
+        <Section title={t.proformas.sales}>
+          {p.sales.map((s) => (
+            <Row
+              key={s.id}
+              title={s.number ?? t.status.DRAFT}
+              subtitle={`${s.store_name} · ${date(s.created_at)}`}
+              value={money(s.total)}
+              badge={<Badge label={t.status[s.status]} tone={statusTone(s.status)} />}
+              onPress={() => router.push(`/sales/${s.id}`)}
+            />
+          ))}
+        </Section>
+      ) : null}
       <ActionError error={pdf.error} />
       <Toolbar>
         <Button variant="secondary" label={t.common.downloadPdf} busy={pdf.busy} onPress={pdf.run} />

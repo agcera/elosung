@@ -16,7 +16,7 @@ import { InvoicePdfButton, SaleHeader, SaleLines, SaleTotals } from '../../../sr
 import { fromSaleLine, linesBody, linesValid, SaleLinesEditor, useLineStock, type DraftLine } from '../../../src/ui/SaleLines';
 
 export default function SaleScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, post_failed } = useLocalSearchParams<{ id: string; post_failed?: string }>();
   const { t } = useI18n();
   const sale = useApi<Sale>(`/sales/${id}`);
   const user = useUser();
@@ -30,6 +30,7 @@ export default function SaleScreen() {
   }
   return (
     <Screen title={s.number ?? t.status.DRAFT} back="/sales">
+      {post_failed && s.status === 'DRAFT' ? <Banner tone="warning">{t.sales.postFailed}</Banner> : null}
       <SaleHeader sale={s} />
       {s.status === 'DRAFT' ? <Draft key={s.revision} sale={s} /> : <Posted sale={s} />}
       {canSeeAttachments(user, [s.store_id]) ? <Attachments owner="sales" id={s.id} /> : null}

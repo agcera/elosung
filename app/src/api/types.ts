@@ -303,7 +303,10 @@ export type Proforma = ProformaSummary & {
   customer_phone: string;
   customer_tin: string | null;
   customer_location: string | null;
+  customer_email: string | null;
   lines: ProformaLine[];
+  /** Absent for marketers. */
+  sales?: { id: string; number: string | null; status: SaleStatus; store_name: string; total: Dec; created_at: string }[];
 };
 
 export type DebtRow = {
@@ -427,6 +430,8 @@ export type QuoteRequest = {
   items: { product_id: string; name: string; qty: Dec }[];
   status: 'NEW' | 'HANDLED';
   handled_by_name: string | null;
+  proforma_id: string | null;
+  proforma_number: string | null;
   handled_at: string | null;
   created_at: string;
 };
