@@ -1,5 +1,5 @@
 //! HTTP-level tests for authentication, sessions, roles and account emails.
-//! Email uses the in-memory mailer: these tests prove what is sent, not delivery by Brevo or SMTP.
+//! Email uses the in-memory mailer: these tests prove what is sent, not SMTP delivery.
 
 mod common;
 

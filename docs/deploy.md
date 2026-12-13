@@ -6,7 +6,7 @@ The production stack runs on one Linux server with Docker: Caddy (HTTPS, web app
 
 - A Linux server with Docker Engine and the Compose plugin, ports 80 and 443 open.
 - A domain (for example `app.example.com`) with a DNS A/AAAA record pointing at the server. Caddy obtains and renews the HTTPS certificate itself once DNS resolves.
-- An email provider: a Brevo API key, or SMTP credentials (see `docs/email.md`).
+- A Mailjet account with a validated sender domain, and its API key and secret key (see `docs/email.md`).
 - A Cloudflare R2 bucket and an API token limited to it, for backups (see `docs/backup-restore.md`).
 
 ## First start
@@ -15,7 +15,7 @@ The production stack runs on one Linux server with Docker: Caddy (HTTPS, web app
 2. Create `deploy/.env` from `.env.example`. Set:
    - `DOMAIN`, `ACME_EMAIL`;
    - `POSTGRES_PASSWORD`, `ELOSUNG_APP_PASSWORD`, `ELOSUNG_READONLY_PASSWORD` (long random values, for example `openssl rand -base64 32`);
-   - `EMAIL_PROVIDER`, `EMAIL_FROM`, and the Brevo or SMTP variables;
+   - `EMAIL_FROM` (an address on the domain validated in Mailjet), `MAILJET_API_KEY`, `MAILJET_SECRET_KEY`;
    - optionally `SENTRY_DSN` (and `SENTRY_ENVIRONMENT`) to send API errors and panics to Sentry. Left empty, nothing is sent. Only the API reports errors; the app does not;
    - `R2_ACCOUNT_ID`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`.
 

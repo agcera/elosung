@@ -11,7 +11,7 @@ use axum::{
 };
 use elosung_api::{
     AppState, Limits,
-    config::{Config, EmailConfig, SmtpTls},
+    config::{Config, EmailConfig, SmtpConfig, SmtpTls},
     email::{Mailer, OutgoingEmail},
     routes,
     storage::{self, StorageConfig},
@@ -43,13 +43,13 @@ pub fn app(pool: PgPool) -> App {
             // Lets tests pick a client address with X-Forwarded-For; without the header nothing changes.
             trust_proxy: true,
             cors_origins: vec![],
-            email: EmailConfig::Smtp {
+            email: EmailConfig::Smtp(SmtpConfig {
                 host: "unused".into(),
                 port: 25,
                 tls: SmtpTls::None,
                 username: None,
                 password: None,
-            },
+            }),
             email_from: "no-reply@example.test".into(),
             email_from_name: "E,Losung Ltd".into(),
             storage: StorageConfig {

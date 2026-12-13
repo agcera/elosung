@@ -2,18 +2,20 @@ use anyhow::{Context, Result, bail};
 
 use crate::storage::StorageConfig;
 
+/// Transactional email: the Mailjet Send API in production, SMTP for Mailpit locally.
 #[derive(Clone)]
 pub enum EmailConfig {
-    Brevo {
-        api_key: String,
-    },
-    Smtp {
-        host: String,
-        port: u16,
-        tls: SmtpTls,
-        username: Option<String>,
-        password: Option<String>,
-    },
+    Mailjet { api_key: String, secret_key: String },
+    Smtp(SmtpConfig),
+}
+
+#[derive(Clone)]
+pub struct SmtpConfig {
+    pub host: String,
+    pub port: u16,
+    pub tls: SmtpTls,
+    pub username: Option<String>,
+    pub password: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -47,22 +49,25 @@ const HIDDEN: &str = "<hidden>";
 impl std::fmt::Debug for EmailConfig {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Brevo { .. } => f.debug_struct("Brevo").field("api_key", &HIDDEN).finish(),
-            Self::Smtp {
-                host,
-                port,
-                tls,
-                username,
-                password,
-            } => f
-                .debug_struct("Smtp")
-                .field("host", host)
-                .field("port", port)
-                .field("tls", tls)
-                .field("username", username)
-                .field("password", &password.as_ref().map(|_| HIDDEN))
+            Self::Mailjet { api_key, .. } => f
+                .debug_struct("Mailjet")
+                .field("api_key", api_key)
+                .field("secret_key", &HIDDEN)
                 .finish(),
+            Self::Smtp(smtp) => smtp.fmt(f),
         }
+    }
+}
+
+impl std::fmt::Debug for SmtpConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Smtp")
+            .field("host", &self.host)
+            .field("port", &self.port)
+            .field("tls", &self.tls)
+            .field("username", &self.username)
+            .field("password", &self.password.as_ref().map(|_| HIDDEN))
+            .finish()
     }
 }
 
@@ -134,11 +139,13 @@ impl Config {
 
 fn email_from(var: impl Fn(&str) -> Option<String>) -> Result<EmailConfig> {
     match var("EMAIL_PROVIDER").as_deref() {
-        Some("brevo") => Ok(EmailConfig::Brevo {
-            api_key: var("BREVO_API_KEY")
-                .context("BREVO_API_KEY is required for EMAIL_PROVIDER=brevo")?,
+        Some("mailjet") => Ok(EmailConfig::Mailjet {
+            api_key: var("MAILJET_API_KEY")
+                .context("MAILJET_API_KEY is required for EMAIL_PROVIDER=mailjet")?,
+            secret_key: var("MAILJET_SECRET_KEY")
+                .context("MAILJET_SECRET_KEY is required for EMAIL_PROVIDER=mailjet")?,
         }),
-        Some("smtp") => Ok(EmailConfig::Smtp {
+        Some("smtp") => Ok(EmailConfig::Smtp(SmtpConfig {
             host: var("SMTP_HOST").context("SMTP_HOST is required for EMAIL_PROVIDER=smtp")?,
             port: var("SMTP_PORT")
                 .context("SMTP_PORT is required for EMAIL_PROVIDER=smtp")?
@@ -152,9 +159,9 @@ fn email_from(var: impl Fn(&str) -> Option<String>) -> Result<EmailConfig> {
             },
             username: var("SMTP_USERNAME"),
             password: var("SMTP_PASSWORD"),
-        }),
-        Some(other) => bail!("EMAIL_PROVIDER must be brevo or smtp (got {other})"),
-        None => bail!("EMAIL_PROVIDER is required (brevo or smtp)"),
+        })),
+        Some(other) => bail!("EMAIL_PROVIDER must be mailjet or smtp (got {other})"),
+        None => bail!("EMAIL_PROVIDER is required (mailjet or smtp)"),
     }
 }
 
@@ -182,13 +189,13 @@ mod tests {
             cookie_secure: true,
             trust_proxy: false,
             cors_origins: vec![],
-            email: EmailConfig::Smtp {
+            email: EmailConfig::Smtp(SmtpConfig {
                 host: "h".into(),
                 port: 1,
                 tls: SmtpTls::None,
                 username: Some("u".into()),
                 password: Some("smtp-secret".into()),
-            },
+            }),
             email_from: "x".into(),
             email_from_name: "x".into(),
             storage: StorageConfig {
@@ -199,88 +206,85 @@ mod tests {
                 region: "auto".into(),
             },
         };
-        let out = format!(
-            "{cfg:?} {:?}",
-            EmailConfig::Brevo {
-                api_key: "brevo-secret".into()
-            }
-        );
+        let mailjet = EmailConfig::Mailjet {
+            api_key: "public-id".into(),
+            secret_key: "mailjet-secret".into(),
+        };
+        let out = format!("{cfg:?} {mailjet:?}");
         for secret in [
             "db-secret",
             "owner-secret",
             "smtp-secret",
             "key-secret",
             "storage-secret",
-            "brevo-secret",
+            "mailjet-secret",
         ] {
             assert!(!out.contains(secret), "{secret} leaked: {out}");
         }
     }
 
+    fn smtp(pairs: &[(&str, &str)]) -> Result<SmtpConfig> {
+        let mut all = vec![("EMAIL_PROVIDER", "smtp")];
+        all.extend_from_slice(pairs);
+        match email(&all)? {
+            EmailConfig::Smtp(c) => Ok(c),
+            other => panic!("expected smtp, got {other:?}"),
+        }
+    }
+
     #[test]
-    fn brevo_needs_an_api_key() {
-        let cfg = email(&[("EMAIL_PROVIDER", "brevo"), ("BREVO_API_KEY", "k")]).unwrap();
-        assert!(matches!(cfg, EmailConfig::Brevo { api_key } if api_key == "k"));
-        let err = email(&[("EMAIL_PROVIDER", "brevo")]).unwrap_err();
-        assert!(err.to_string().contains("BREVO_API_KEY"));
+    fn mailjet_needs_both_keys() {
+        let cfg = email(&[
+            ("EMAIL_PROVIDER", "mailjet"),
+            ("MAILJET_API_KEY", "k"),
+            ("MAILJET_SECRET_KEY", "s"),
+        ])
+        .unwrap();
+        assert!(
+            matches!(cfg, EmailConfig::Mailjet { api_key, secret_key } if api_key == "k" && secret_key == "s")
+        );
+        let err = email(&[("EMAIL_PROVIDER", "mailjet"), ("MAILJET_API_KEY", "k")]).unwrap_err();
+        assert!(err.to_string().contains("MAILJET_SECRET_KEY"));
     }
 
     #[test]
     fn smtp_reads_host_port_and_tls() {
-        let cfg = email(&[
-            ("EMAIL_PROVIDER", "smtp"),
+        let cfg = smtp(&[
             ("SMTP_HOST", "smtp.gmail.com"),
             ("SMTP_PORT", "587"),
             ("SMTP_USERNAME", "u"),
             ("SMTP_PASSWORD", "p"),
         ])
         .unwrap();
-        match cfg {
-            EmailConfig::Smtp {
-                host,
-                port,
-                tls,
-                username,
-                password,
-            } => {
-                assert_eq!(
-                    (host.as_str(), port, tls),
-                    ("smtp.gmail.com", 587, SmtpTls::StartTls)
-                );
-                assert_eq!(
-                    (username.as_deref(), password.as_deref()),
-                    (Some("u"), Some("p"))
-                );
-            }
-            other => panic!("expected smtp, got {other:?}"),
-        }
-        let tls = email(&[
-            ("EMAIL_PROVIDER", "smtp"),
+        assert_eq!(
+            (cfg.host.as_str(), cfg.port, cfg.tls),
+            ("smtp.gmail.com", 587, SmtpTls::StartTls)
+        );
+        assert_eq!(
+            (cfg.username.as_deref(), cfg.password.as_deref()),
+            (Some("u"), Some("p"))
+        );
+        let tls = smtp(&[
             ("SMTP_HOST", "h"),
             ("SMTP_PORT", "465"),
             ("SMTP_TLS", "tls"),
         ])
         .unwrap();
-        assert!(matches!(
-            tls,
-            EmailConfig::Smtp {
-                tls: SmtpTls::Tls,
-                ..
-            }
-        ));
+        assert_eq!(tls.tls, SmtpTls::Tls);
     }
 
     #[test]
     fn invalid_email_settings_are_rejected() {
         for (pairs, needle) in [
             (vec![], "EMAIL_PROVIDER is required"),
-            (
-                vec![("EMAIL_PROVIDER", "sendgrid")],
-                "must be brevo or smtp",
-            ),
+            (vec![("EMAIL_PROVIDER", "brevo")], "must be mailjet or smtp"),
             (
                 vec![("EMAIL_PROVIDER", "smtp"), ("SMTP_PORT", "25")],
                 "SMTP_HOST",
+            ),
+            (
+                vec![("EMAIL_PROVIDER", "smtp"), ("SMTP_HOST", "h")],
+                "SMTP_PORT",
             ),
             (
                 vec![

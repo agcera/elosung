@@ -1,16 +1,16 @@
 # Email
 
-The API sends only transactional email: account activation, customer invitations and password resets. The provider is chosen with `EMAIL_PROVIDER`; the API refuses to start if the provider's settings are missing or invalid.
+The API sends only transactional email: account activation, customer invitations and password resets. The provider is chosen with `EMAIL_PROVIDER` (`mailjet` or `smtp`); the API refuses to start if the provider's settings are missing or invalid.
 
 Shared settings: `EMAIL_FROM` (sender address), `EMAIL_FROM_NAME` (default `E,Losung Ltd`).
 
-## Brevo (`EMAIL_PROVIDER=brevo`)
+## Mailjet (`EMAIL_PROVIDER=mailjet`, production)
 
-- Uses the Brevo HTTP API (`POST https://api.brevo.com/v3/smtp/email`) with `BREVO_API_KEY`.
-- Verify the sender domain in Brevo before going live.
-- Free plan: about 300 emails a day (Brevo documentation, checked 2026-12).
+- Sends through the Send API v3.1 (`POST https://api.mailjet.com/v3.1/send`) with HTTP Basic authentication: `MAILJET_API_KEY` as username, `MAILJET_SECRET_KEY` as password.
+- `EMAIL_FROM` must be a sender Mailjet has validated. Validate the whole domain with the DNS records Mailjet gives; a single validated address on a free mailbox (such as Gmail) is likely to land in spam.
+- Free plan: 6,000 emails a month, at most 200 a day (Mailjet's pricing page as quoted in search results, 2026-12; confirm on the plan page at signup). That covers activations, invitations and password resets for this business.
 
-## SMTP (`EMAIL_PROVIDER=smtp`)
+## SMTP (`EMAIL_PROVIDER=smtp`, local development)
 
 | Variable | Meaning |
 |---|---|

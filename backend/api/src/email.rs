@@ -1,14 +1,14 @@
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
-use anyhow::{Context, Result, anyhow};
+use crate::config::{EmailConfig, SmtpConfig, SmtpTls};
+use anyhow::{Context, Result, bail};
 use lettre::{
     AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor,
     message::{Mailbox, header::ContentType},
     transport::smtp::authentication::Credentials,
 };
-use serde_json::json;
-
-use crate::config::{EmailConfig, SmtpTls};
+use serde_json::{Value, json};
 
 #[derive(Clone, Debug)]
 pub struct OutgoingEmail {
@@ -26,41 +26,81 @@ fn sender(name: &str, address: &str) -> Result<Mailbox> {
     Ok(Mailbox::new(Some(name.to_string()), address))
 }
 
+pub const MAILJET_URL: &str = "https://api.mailjet.com/v3.1/send";
+
 /// Transactional email sender selected by EMAIL_PROVIDER.
 #[derive(Clone)]
 pub enum Mailer {
-    Brevo {
+    Mailjet {
         client: reqwest::Client,
+        url: String,
         api_key: String,
+        secret_key: String,
         from: String,
         from_name: String,
     },
     Smtp {
-        transport: AsyncSmtpTransport<Tokio1Executor>,
+        transport: Box<AsyncSmtpTransport<Tokio1Executor>>,
         from: Mailbox,
     },
     /// Keeps messages in memory instead of sending; for automated tests only.
     Memory(Arc<Mutex<Vec<OutgoingEmail>>>),
 }
 
-const BREVO_URL: &str = "https://api.brevo.com/v3/smtp/email";
+/// Request body for Mailjet Send API v3.1: one plain-text message.
+fn mailjet_body(from: &str, from_name: &str, email: &OutgoingEmail) -> Value {
+    json!({
+        "Messages": [{
+            "From": { "Email": from, "Name": from_name },
+            "To": [{ "Email": email.to }],
+            "Subject": email.subject,
+            "TextPart": email.text,
+        }]
+    })
+}
+
+/// Ok with the message id when Mailjet accepted the message, else the reason it gave.
+fn mailjet_result(status: reqwest::StatusCode, body: &Value) -> Result<String> {
+    let message = &body["Messages"][0];
+    if status.is_success() && message["Status"] == "success" {
+        return Ok(message["To"][0]["MessageUUID"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string());
+    }
+    let reason = message["Errors"][0]["ErrorMessage"]
+        .as_str()
+        .or_else(|| body["ErrorMessage"].as_str())
+        .unwrap_or("no reason given");
+    bail!("mailjet rejected email: {status} {reason}")
+}
 
 impl Mailer {
     pub fn from_config(cfg: &EmailConfig, from: &str, from_name: &str) -> Result<Self> {
         Ok(match cfg {
-            EmailConfig::Brevo { api_key } => Self::Brevo {
-                client: reqwest::Client::new(),
-                api_key: api_key.clone(),
-                from: from.to_string(),
-                from_name: from_name.to_string(),
-            },
-            EmailConfig::Smtp {
+            EmailConfig::Mailjet {
+                api_key,
+                secret_key,
+            } => {
+                sender(from_name, from)?;
+                Self::Mailjet {
+                    client: reqwest::Client::builder()
+                        .timeout(Duration::from_secs(20))
+                        .build()?,
+                    url: MAILJET_URL.to_string(),
+                    api_key: api_key.clone(),
+                    secret_key: secret_key.clone(),
+                    from: from.to_string(),
+                    from_name: from_name.to_string(),
+                }
+            }
+            EmailConfig::Smtp(SmtpConfig {
                 host,
                 port,
                 tls,
                 username,
                 password,
-            } => {
+            }) => {
                 let mut builder = match tls {
                     SmtpTls::StartTls => {
                         AsyncSmtpTransport::<Tokio1Executor>::starttls_relay(host)?
@@ -73,7 +113,7 @@ impl Mailer {
                     builder = builder.credentials(Credentials::new(u.clone(), p.clone()));
                 }
                 Self::Smtp {
-                    transport: builder.build(),
+                    transport: Box::new(builder.build()),
                     from: sender(from_name, from)?,
                 }
             }
@@ -87,30 +127,25 @@ impl Mailer {
 
     pub async fn send(&self, email: OutgoingEmail) -> Result<()> {
         match self {
-            Self::Brevo {
+            Self::Mailjet {
                 client,
+                url,
                 api_key,
+                secret_key,
                 from,
                 from_name,
             } => {
                 let res = client
-                    .post(BREVO_URL)
-                    .header("api-key", api_key)
-                    .json(&json!({
-                        "sender": { "name": from_name, "email": from },
-                        "to": [{ "email": email.to }],
-                        "subject": email.subject,
-                        "textContent": email.text,
-                    }))
+                    .post(url)
+                    .basic_auth(api_key, Some(secret_key))
+                    .json(&mailjet_body(from, from_name, &email))
                     .send()
                     .await
-                    .context("brevo request failed")?;
+                    .context("mailjet request failed")?;
                 let status = res.status();
-                let body: serde_json::Value = res.json().await.unwrap_or_default();
-                if !status.is_success() {
-                    return Err(anyhow!("brevo rejected email: {status} {}", body["code"]));
-                }
-                tracing::info!(message_id = %body["messageId"], "email sent via brevo");
+                let body: Value = res.json().await.unwrap_or_default();
+                let id = mailjet_result(status, &body)?;
+                tracing::info!(message_id = %id, "email sent via mailjet");
                 Ok(())
             }
             Self::Smtp { transport, from } => {
@@ -190,5 +225,84 @@ mod tests {
         let m = sender("E,Losung Ltd", "no-reply@example.com").unwrap();
         assert_eq!(m.to_string(), "\"E,Losung Ltd\" <no-reply@example.com>");
         assert!(sender("E,Losung Ltd", "not an address").is_err());
+    }
+
+    fn email() -> OutgoingEmail {
+        OutgoingEmail {
+            to: "ann@example.test".into(),
+            subject: "Activate".into(),
+            text: "Open the link".into(),
+        }
+    }
+
+    #[test]
+    fn mailjet_body_has_one_plain_text_message() {
+        let body = mailjet_body("no-reply@example.test", "E,Losung Ltd", &email());
+        assert_eq!(
+            body,
+            json!({"Messages": [{
+                "From": {"Email": "no-reply@example.test", "Name": "E,Losung Ltd"},
+                "To": [{"Email": "ann@example.test"}],
+                "Subject": "Activate",
+                "TextPart": "Open the link",
+            }]})
+        );
+    }
+
+    #[test]
+    fn mailjet_result_reads_success_and_errors() {
+        let ok = json!({"Messages": [{"Status": "success", "To": [{"MessageUUID": "u-1"}]}]});
+        assert_eq!(
+            mailjet_result(reqwest::StatusCode::CREATED, &ok).unwrap(),
+            "u-1"
+        );
+        let rejected = json!({"Messages": [{"Status": "error", "Errors": [
+            {"ErrorCode": "mj-0013", "StatusCode": 400, "ErrorMessage": "sender not validated"}
+        ]}]});
+        let err = mailjet_result(reqwest::StatusCode::BAD_REQUEST, &rejected).unwrap_err();
+        assert!(err.to_string().contains("sender not validated"), "{err}");
+        let denied = json!({"ErrorMessage": "API key authentication failed"});
+        let err = mailjet_result(reqwest::StatusCode::UNAUTHORIZED, &denied).unwrap_err();
+        assert!(err.to_string().contains("401"), "{err}");
+        assert!(mailjet_result(reqwest::StatusCode::CREATED, &json!({})).is_err());
+    }
+
+    #[tokio::test]
+    async fn mailjet_sends_with_basic_auth() {
+        use axum::{Json, Router, http::HeaderMap, routing::post};
+        let seen: Arc<Mutex<Option<(String, Value)>>> = Arc::default();
+        let store = seen.clone();
+        // A fallback, not a route, so the route guard in tests/roles_api.rs does not see it.
+        let app = Router::new().fallback(
+            post(move |headers: HeaderMap, Json(body): Json<Value>| {
+                let store = store.clone();
+                async move {
+                    let auth = headers["authorization"].to_str().unwrap().to_string();
+                    *store.lock().unwrap() = Some((auth, body));
+                    (
+                        axum::http::StatusCode::CREATED,
+                        Json(json!({"Messages": [{"Status": "success", "To": [{"MessageUUID": "u-1"}]}]})),
+                    )
+                }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+
+        let cfg = EmailConfig::Mailjet {
+            api_key: "key".into(),
+            secret_key: "secret".into(),
+        };
+        let mut mailer =
+            Mailer::from_config(&cfg, "no-reply@example.test", "E,Losung Ltd").unwrap();
+        if let Mailer::Mailjet { url, .. } = &mut mailer {
+            *url = format!("http://{addr}/v3.1/send");
+        }
+        mailer.send(email()).await.unwrap();
+        let (auth, body) = seen.lock().unwrap().clone().unwrap();
+        // base64("key:secret")
+        assert_eq!(auth, "Basic a2V5OnNlY3JldA==");
+        assert_eq!(body["Messages"][0]["To"][0]["Email"], "ann@example.test");
     }
 }
