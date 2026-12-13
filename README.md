@@ -11,7 +11,7 @@
 ## Prerequisites
 
 - Rust (stable) with `rustfmt` and `clippy`
-- Node.js 24 and pnpm (`corepack enable`; the version is pinned in `app/package.json`)
+- Node.js 24 and pnpm (`npm install -g corepack@latest && corepack enable`; older corepack cannot run pnpm 12; the version is pinned in `app/package.json`)
 - Docker (OrbStack or Docker Desktop)
 
 ## Local development
@@ -77,7 +77,7 @@ node e2e/smtp-sink.mjs e2e-mail.log &
 E2E_ADMIN_EMAIL=<admin email> E2E_ADMIN_PASSWORD=<password> E2E_MAIL_LOG=e2e-mail.log pnpm exec playwright test
 ```
 
-Without the admin variables only the signed-out tests run; without `E2E_MAIL_LOG` the flows are skipped. The flows add uniquely named stores, products, staff and customers on every run, so use a development database. Only failed sign-ins count toward the limit (10 per account and 100 per IP address in 15 minutes). `E2E_BASE_URL` and `E2E_API_URL` point the tests at other addresses.
+Without the admin variables only the signed-out tests run; without `E2E_MAIL_LOG` the flows are skipped. The flows add uniquely named stores, products, staff and customers on every run, so use a development database. Only failed sign-ins count toward the limit (per 15 minutes: 10 per account from one IP address, 100 per IP address; 30 per account from addresses it has never signed in from, so the owner's usual connection is never blocked; IPv6 addresses count per /64). `E2E_BASE_URL` and `E2E_API_URL` point the tests at other addresses.
 
 CI (`.github/workflows/ci.yml`) runs all of the above: backend tests with coverage, app checks with coverage, and the end-to-end suite against a fresh database with a throwaway admin.
 

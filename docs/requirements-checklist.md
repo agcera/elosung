@@ -97,7 +97,7 @@ Test files are under `backend/api/tests/`; "db" = `db_rules.rs`, "auth" = `auth_
 | OpenAPI document | Dropped | Owner decision |
 | Error monitoring (Sentry) | Partly | API only, off unless `SENTRY_DSN` is set; not tried with a real DSN; none in the app |
 | Argon2id, short access token, rotating refresh, HttpOnly cookie, CSRF | Done | auth `refresh_rotates_and_reuse_revokes_the_family`, `web_login_uses_httponly_cookie_and_refresh_requires_csrf` |
-| Rate-limited sign-in (failed attempts only: 10 per account, 100 per IP in 15 min); single-use hashed tokens | Done | auth `repeated_failed_logins_are_rate_limited`, `successful_logins_do_not_count_toward_the_limit`, `activation_token_is_single_use_and_password_policy_applies` |
+| Rate-limited sign-in (failed attempts only, per 15 min: 10 per account and IP, 100 per IP; 30 per account from addresses it has never signed in from); single-use hashed tokens | Done | auth `repeated_failed_logins_are_rate_limited`, `failures_from_another_address_cannot_lock_the_owner_out`, `guessing_from_many_addresses_blocks_new_places_but_not_known_ones`, `parallel_failed_logins_cannot_exceed_the_limit`, `successful_logins_do_not_count_toward_the_limit`, `activation_token_is_single_use_and_password_policy_applies` |
 | Least-privilege DB roles | Done | `deploy/db/init-roles.sh`; API connects as `elosung_app` |
 | Email provider switch (Brevo / SMTP) | Done | `config.rs` unit tests; `docs/email.md` |
 

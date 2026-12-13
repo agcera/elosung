@@ -256,6 +256,128 @@ async fn successful_logins_do_not_count_toward_the_limit(pool: PgPool) {
     );
 }
 
+async fn login_from(a: &App, ip: &str, identifier: &str, password: &str) -> StatusCode {
+    a.call(
+        "POST",
+        "/auth/login",
+        None,
+        Some(serde_json::json!({ "identifier": identifier, "password": password, "client": "mobile" })),
+        &[("x-forwarded-for", ip)],
+    )
+    .await
+    .status
+}
+
+#[sqlx::test(migrator = "elosung_api::MIGRATOR")]
+async fn failures_from_another_address_cannot_lock_the_owner_out(pool: PgPool) {
+    let a = app(pool);
+    admin_token(&a).await;
+    let mut last = StatusCode::OK;
+    for _ in 0..11 {
+        last = login_from(&a, "203.0.113.9", ADMIN_EMAIL, "wrong-password-x").await;
+    }
+    assert_eq!(
+        last,
+        StatusCode::TOO_MANY_REQUESTS,
+        "the guessing address is blocked"
+    );
+    assert_eq!(
+        login_from(&a, "198.51.100.1", ADMIN_EMAIL, ADMIN_PW).await,
+        StatusCode::OK
+    );
+}
+
+#[sqlx::test(migrator = "elosung_api::MIGRATOR")]
+async fn guessing_from_many_addresses_blocks_new_places_but_not_known_ones(pool: PgPool) {
+    let a = app(pool);
+    admin_token(&a).await;
+    assert_eq!(
+        login_from(&a, "198.51.100.1", ADMIN_EMAIL, ADMIN_PW).await,
+        StatusCode::OK
+    );
+    for n in 0..30 {
+        let ip = format!("203.0.113.{}", n / 10 + 1);
+        login_from(&a, &ip, ADMIN_EMAIL, "wrong-password-x").await;
+    }
+    assert_eq!(
+        login_from(&a, "192.0.2.7", ADMIN_EMAIL, ADMIN_PW).await,
+        StatusCode::TOO_MANY_REQUESTS,
+        "a new address is refused once the account cap is reached"
+    );
+    assert_eq!(
+        login_from(&a, "198.51.100.1", ADMIN_EMAIL, ADMIN_PW).await,
+        StatusCode::OK,
+        "the owner's known address still signs in"
+    );
+}
+
+#[sqlx::test(migrator = "elosung_api::MIGRATOR")]
+async fn parallel_failed_logins_cannot_exceed_the_limit(pool: PgPool) {
+    let a = app(pool);
+    admin_token(&a).await;
+    let attempts = (0..20).map(|_| login_from(&a, "203.0.113.50", ADMIN_EMAIL, "wrong-password-x"));
+    let results = futures_join_all(attempts).await;
+    let wrong = results
+        .iter()
+        .filter(|s| **s == StatusCode::UNAUTHORIZED)
+        .count();
+    assert_eq!(
+        wrong, 10,
+        "only 10 password checks run; the rest are refused"
+    );
+}
+
+async fn futures_join_all<F: std::future::Future>(
+    futures: impl Iterator<Item = F>,
+) -> Vec<F::Output> {
+    let mut set = Vec::new();
+    for f in futures {
+        set.push(Box::pin(f));
+    }
+    let mut out = Vec::new();
+    // Polls all attempts together so they overlap inside the handler.
+    let mut pending: Vec<_> = set.into_iter().map(Some).collect();
+    std::future::poll_fn(|cx| {
+        let mut done = true;
+        for slot in pending.iter_mut() {
+            if let Some(f) = slot {
+                match f.as_mut().poll(cx) {
+                    std::task::Poll::Ready(v) => {
+                        out.push(v);
+                        *slot = None;
+                    }
+                    std::task::Poll::Pending => done = false,
+                }
+            }
+        }
+        if done {
+            std::task::Poll::Ready(())
+        } else {
+            std::task::Poll::Pending
+        }
+    })
+    .await;
+    out
+}
+
+#[sqlx::test(migrator = "elosung_api::MIGRATOR")]
+async fn ipv6_addresses_in_one_64_share_the_limit(pool: PgPool) {
+    let a = app(pool);
+    admin_token(&a).await;
+    for n in 0..10 {
+        let ip = format!("2001:db8:1:2::{:x}", n + 1);
+        login_from(&a, &ip, ADMIN_EMAIL, "wrong-password-x").await;
+    }
+    assert_eq!(
+        login_from(&a, "2001:db8:1:2::ffff", ADMIN_EMAIL, ADMIN_PW).await,
+        StatusCode::TOO_MANY_REQUESTS
+    );
+    assert_eq!(
+        login_from(&a, "2001:db8:1:3::1", ADMIN_EMAIL, ADMIN_PW).await,
+        StatusCode::OK
+    );
+}
+
 // Roles & user administration ------------------------------------------------
 
 #[sqlx::test(migrator = "elosung_api::MIGRATOR")]

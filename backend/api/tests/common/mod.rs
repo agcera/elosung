@@ -38,7 +38,8 @@ pub fn app(pool: PgPool) -> App {
             run_migrations: false,
             app_base_url: "https://app.example.test".into(),
             cookie_secure: true,
-            trust_proxy: false,
+            // Lets tests pick a client address with X-Forwarded-For; without the header nothing changes.
+            trust_proxy: true,
             cors_origins: vec![],
             email: EmailConfig::Smtp {
                 host: "unused".into(),

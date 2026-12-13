@@ -29,10 +29,12 @@ use crate::{auth::rate_limit::RateLimiter, config::Config, email::Mailer};
 pub static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("../migrations");
 
 pub struct Limits {
-    /// Failed sign-ins per account, activation, password reset: 10 per key per 15 minutes.
+    /// Failed sign-ins per account and IP address, activation, password reset: 10 per key per 15 minutes.
     pub auth: RateLimiter,
     /// Failed sign-ins per IP address: 100 per 15 minutes, so staff behind one office connection share a wide limit.
     pub login_ip: RateLimiter,
+    /// Failed sign-ins per account from addresses it has never signed in from: 30 per 15 minutes.
+    pub login_account: RateLimiter,
     /// Public quote requests per IP address: 5 per hour.
     pub quote_requests: RateLimiter,
     /// Token refresh: 60 per key per minute.
@@ -44,6 +46,7 @@ impl Default for Limits {
         Self {
             auth: RateLimiter::new(10, Duration::from_secs(15 * 60)),
             login_ip: RateLimiter::new(100, Duration::from_secs(15 * 60)),
+            login_account: RateLimiter::new(30, Duration::from_secs(15 * 60)),
             quote_requests: RateLimiter::new(5, Duration::from_secs(60 * 60)),
             refresh: RateLimiter::new(60, Duration::from_secs(60)),
         }

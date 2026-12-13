@@ -140,18 +140,25 @@ async fn login(
     Json(req): Json<LoginRequest>,
 ) -> ApiResult<(CookieJar, Json<TokenResponse>)> {
     let identifier = req.identifier.trim().to_lowercase();
-    // Only failed attempts count, so successful sign-ins never lock anyone out.
-    let ip_key = format!("login:ip:{}", ctx.ip.clone().unwrap_or_default());
-    let id_key = format!("login:id:{identifier}");
+    // Only failed attempts count: per address, per account and address, and per account from
+    // addresses it has never signed in from.
+    let ip = super::rate_limit::ip_bucket(ctx.ip.as_deref().unwrap_or_default());
+    let ip_key = format!("login:ip:{ip}");
+    let id_key = format!("login:id:{identifier}:{ip}");
+    let account_key = format!("login:account:{identifier}");
     let limits = &state.limits;
-    if limits.login_ip.exhausted(&ip_key) || limits.auth.exhausted(&id_key) {
+    // Each attempt reserves its hits before the password check, so concurrent requests cannot
+    // all pass a stale count; a successful sign-in gives them back.
+    let ip_ok = limits.login_ip.check(&ip_key);
+    let id_ok = limits.auth.check(&id_key);
+    let refund_address = || {
+        limits.login_ip.refund(&ip_key);
+        limits.auth.refund(&id_key);
+    };
+    if !ip_ok || !id_ok {
+        refund_address();
         return Err(ApiError::RateLimited);
     }
-    let failed = || {
-        limits.login_ip.check(&ip_key);
-        limits.auth.check(&id_key);
-        ApiError::InvalidCredentials
-    };
 
     let row: Option<(Uuid, Option<String>)> = sqlx::query_as(
         "SELECT id, password_hash FROM users
@@ -161,13 +168,33 @@ async fn login(
     .fetch_optional(&state.db)
     .await?;
 
+    // The account-wide cap skips addresses this account has signed in from, so a stranger can
+    // block new places but never the owner's usual connection.
+    let known = match &row {
+        Some((user_id, _)) => signed_in_from(&state.db, *user_id, &ip).await?,
+        None => false,
+    };
+    let counted = !known;
+    if counted && !limits.login_account.check(&account_key) {
+        limits.login_account.refund(&account_key);
+        refund_address();
+        return Err(ApiError::RateLimited);
+    }
+    let refund = || {
+        refund_address();
+        if counted {
+            limits.login_account.refund(&account_key);
+        }
+    };
+
     let Some((user_id, Some(hash))) = row else {
         password::burn_time(req.password).await;
-        return Err(failed());
+        return Err(ApiError::InvalidCredentials);
     };
     if !password::verify(req.password, hash).await? {
-        return Err(failed());
+        return Err(ApiError::InvalidCredentials);
     }
+    refund();
 
     let mut ctx = ctx;
     ctx.actor_id = Some(user_id);
@@ -521,4 +548,19 @@ async fn confirm_reset(
     session::revoke_all_for_user(&mut tx, user_id).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// True when `user_id` signed in within 90 days from the same address (IPv6: same /64).
+async fn signed_in_from(db: &sqlx::PgPool, user_id: Uuid, ip_bucket: &str) -> ApiResult<bool> {
+    let ips: Vec<String> = sqlx::query_scalar(
+        "SELECT DISTINCT host(ip_address) FROM auth_sessions
+          WHERE user_id = $1 AND ip_address IS NOT NULL AND created_at > now() - interval '90 days'
+          LIMIT 500",
+    )
+    .bind(user_id)
+    .fetch_all(db)
+    .await?;
+    Ok(ips
+        .iter()
+        .any(|ip| super::rate_limit::ip_bucket(ip) == ip_bucket))
 }
