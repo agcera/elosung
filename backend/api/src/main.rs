@@ -1,13 +1,15 @@
 use std::{net::SocketAddr, sync::Arc};
 
 use anyhow::{Result, bail};
-use elosung_api::{AppState, Limits, MIGRATOR, config::Config, email::Mailer, routes, users};
+use elosung_api::{AppState, Limits, MIGRATOR, config::Config, email::Mailer, routes, seed};
 use sqlx::postgres::PgPoolOptions;
 use tracing_subscriber::{EnvFilter, prelude::*};
 
 const USAGE: &str = "usage:
-  elosung-api                                         run the API server
-  elosung-api bootstrap-admin <email> <full name>     create the first admin and print an activation link";
+  elosung-api              run the API server
+  elosung-api migrate      apply database migrations and exit
+  elosung-api seed prod    company settings, main store and the first admin (SEED_ADMIN_EMAIL, SEED_ADMIN_NAME)
+  elosung-api seed dev     prod seed plus sample data for development (empty database only)";
 
 /// Error reporting is off unless SENTRY_DSN is set. Request bodies and personal data are not sent.
 fn init_sentry() -> Option<sentry::ClientInitGuard> {
@@ -46,8 +48,14 @@ async fn run() -> Result<()> {
 
     let args: Vec<String> = std::env::args().skip(1).collect();
     let config = Config::from_env()?;
-
-    if let (true, Some(url)) = (config.run_migrations, &config.migration_database_url) {
+    let migrate_only = args.first().map(String::as_str) == Some("migrate");
+    if migrate_only && config.migration_database_url.is_none() {
+        bail!("migrate needs MIGRATION_DATABASE_URL");
+    }
+    if let (true, Some(url)) = (
+        config.run_migrations || migrate_only,
+        &config.migration_database_url,
+    ) {
         let owner = PgPoolOptions::new().max_connections(1).connect(url).await?;
         MIGRATOR.run(&owner).await?;
         owner.close().await;
@@ -77,17 +85,46 @@ async fn run() -> Result<()> {
             )
             .await?;
         }
-        Some("bootstrap-admin") => {
-            let (Some(email), name) = (args.get(1), args[2..].join(" ")) else {
-                bail!("{USAGE}");
-            };
-            if name.trim().is_empty() {
-                bail!("{USAGE}");
+        Some("migrate") => println!("Migrations applied."),
+        Some("seed") => {
+            let company = seed::load_company(std::path::Path::new(
+                &std::env::var("SEED_COMPANY_FILE").unwrap_or_else(|_| "seeds/company.json".into()),
+            ))?;
+            let env = |name: &str| std::env::var(name).ok().filter(|v| !v.trim().is_empty());
+            match args.get(1).map(String::as_str) {
+                Some("prod") => {
+                    let admin = seed::Admin {
+                        email: env("SEED_ADMIN_EMAIL").unwrap_or_default(),
+                        full_name: env("SEED_ADMIN_NAME").unwrap_or_else(|| "Administrator".into()),
+                    };
+                    match seed::prod(&state, &company, &admin).await? {
+                        Some(link) => println!(
+                            "Company data seeded. Administrator {} created; open this link within 48 hours to set the password:\n{link}",
+                            admin.email
+                        ),
+                        None => println!("Company data seeded. An administrator already exists."),
+                    }
+                }
+                Some("dev") => {
+                    let admin = seed::Admin {
+                        email: env("SEED_ADMIN_EMAIL")
+                            .unwrap_or_else(|| "admin@example.test".into()),
+                        full_name: env("SEED_ADMIN_NAME").unwrap_or_else(|| "Dev Admin".into()),
+                    };
+                    let password = env("SEED_DEV_PASSWORD").unwrap_or_else(|| {
+                        format!("dev-{}", hex::encode(rand::random::<[u8; 8]>()))
+                    });
+                    let summary = seed::dev(&state, &company, &admin, &password).await?;
+                    println!(
+                        "Development data seeded. Sign in with any of these, password {}:",
+                        summary.password
+                    );
+                    for (who, email) in summary.accounts {
+                        println!("  {email:<32} {who}");
+                    }
+                }
+                _ => bail!("{USAGE}"),
             }
-            let link = users::bootstrap_admin(&state, email, &name).await?;
-            println!(
-                "Administrator created. Open this link within 48 hours to set the password:\n{link}"
-            );
         }
         Some(_) => bail!("{USAGE}"),
     }

@@ -26,20 +26,23 @@ Run `make` to list the shortcuts in the root `Makefile` (`make up`, `make api`, 
    ```
 
    Mailpit's inbox is at http://localhost:8025. Product images, attachments and issued invoice and proforma PDFs are kept in the storage bucket, not the database.
-3. Run the API, applying migrations as the schema owner:
+3. Apply migrations and fill the database. `make seed-dev` loads the company data from `backend/seeds/company.json` and adds sample stores, products, stock, staff of every role, customers, sales, payments, proformas, expenses and quote requests, all made through the API. It prints the accounts and one password for all of them (set `SEED_DEV_PASSWORD` to choose it). It runs once, on an empty database, and refuses when `COOKIE_SECURE=true`. For only the company data and an admin activation link, use `make seed-prod SEED_ADMIN_EMAIL=you@example.com`:
 
    ```bash
-   cd backend && set -a && . ./.env && set +a && RUN_MIGRATIONS=true cargo run
+   make migrate
    ```
-
-   Health check: `GET http://localhost:8080/api/v1/health`.
-4. Create the first administrator. It prints a one-time activation link (valid 48 hours) where the password is set; no default password exists:
 
    ```bash
-   cd backend && set -a && . ./.env && set +a && cargo run -- bootstrap-admin admin@example.com "Full Name"
+   make seed-dev
    ```
 
-   Further staff accounts are created by an admin in the app; each receives an activation email.
+4. Run the API:
+
+   ```bash
+   make api
+   ```
+
+   Health check: `GET http://localhost:8080/api/v1/health`. Further staff accounts are created by an admin in the app; each receives an activation email.
 5. Run the app:
 
    ```bash

@@ -12,8 +12,8 @@ COMPOSE_PROD = docker compose -f deploy/docker-compose.prod.yml --env-file deplo
 TEST_DATABASE_URL ?= $(MIGRATION_DATABASE_URL)
 
 .DEFAULT_GOAL := help
-.PHONY: help install up down logs api admin web test test-backend test-app e2e e2e-browser \
-	lint fmt coverage audit check prod-config prod-up prod-down
+.PHONY: help install up down logs api migrate seed-dev seed-prod web test test-backend test-app e2e e2e-browser \
+	lint fmt coverage audit check prod-config prod-up prod-down prod-seed
 
 help:
 	@echo Local services
@@ -23,7 +23,9 @@ help:
 	@echo Run
 	@echo - make install - install app packages
 	@echo - make api - run the API and apply migrations
-	@echo - make admin EMAIL=a@b.c NAME=... - create the first admin, prints an activation link
+	@echo - make migrate - apply migrations only
+	@echo - make seed-dev - company data plus sample data, empty database only
+	@echo - make seed-prod SEED_ADMIN_EMAIL=... - company data and the first admin
 	@echo - make web - run the web app on port 8081
 	@echo Checks
 	@echo - make test - backend and app tests
@@ -40,6 +42,7 @@ help:
 	@echo - make prod-config - validate the production Compose file
 	@echo - make prod-up - build and start production
 	@echo - make prod-down - stop production
+	@echo - make prod-seed SEED_ADMIN_EMAIL=... SEED_ADMIN_NAME=... - company data and the first admin
 
 install:
 	cd app && pnpm install --frozen-lockfile
@@ -57,14 +60,21 @@ api: export RUN_MIGRATIONS = true
 api:
 	cd backend && cargo run
 
-admin:
-	$(if $(EMAIL),,$(error usage: make admin EMAIL=you@example.com NAME="Full Name"))
-	cd backend && cargo run -- bootstrap-admin $(EMAIL) "$(or $(NAME),Administrator)"
+migrate:
+	cd backend && cargo run -- migrate
+
+seed-dev:
+	cd backend && cargo run -- seed dev
+
+seed-prod:
+	$(if $(SEED_ADMIN_EMAIL),,$(error usage: make seed-prod SEED_ADMIN_EMAIL=you@example.com SEED_ADMIN_NAME="Full Name"))
+	cd backend && cargo run -- seed prod
 
 web:
 	cd app && pnpm exec expo start --web --port 8081
 
-test: test-backend test-app
+test:
+	$(MAKE) -j2 --no-print-directory test-backend test-app
 
 test-backend: export DATABASE_URL = $(TEST_DATABASE_URL)
 test-backend:
@@ -107,3 +117,7 @@ prod-up:
 
 prod-down:
 	$(COMPOSE_PROD) down
+
+prod-seed:
+	$(if $(SEED_ADMIN_EMAIL),,$(error usage: make prod-seed SEED_ADMIN_EMAIL=you@example.com SEED_ADMIN_NAME="Full Name"))
+	$(COMPOSE_PROD) exec -e SEED_ADMIN_EMAIL=$(SEED_ADMIN_EMAIL) -e SEED_ADMIN_NAME="$(or $(SEED_ADMIN_NAME),Administrator)" api elosung-api seed prod

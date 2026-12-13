@@ -139,9 +139,13 @@ export default async function globalSetup() {
 
     const email = `admin-${randomBytes(4).toString('hex')}@example.test`;
     const password = randomBytes(18).toString('base64url');
-    const printed = execFileSync(bin, ['bootstrap-admin', email, 'E2E Admin'], { cwd: backend, env, encoding: 'utf8' });
+    const printed = execFileSync(bin, ['seed', 'prod'], {
+      cwd: backend,
+      env: { ...env, SEED_ADMIN_EMAIL: email, SEED_ADMIN_NAME: 'E2E Admin' },
+      encoding: 'utf8',
+    });
     const token = printed.match(/token=([A-Za-z0-9_-]+)/)?.[1];
-    if (!token) throw new Error('bootstrap-admin printed no activation link');
+    if (!token) throw new Error('seed prod printed no activation link');
     const api = `${apiOrigin}/api/v1`;
     const post = (path: string, body: unknown, auth?: string) =>
       fetch(`${api}${path}`, {

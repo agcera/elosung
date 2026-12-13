@@ -18,6 +18,7 @@ pub mod proformas;
 pub mod reports;
 pub mod routes;
 pub mod sales;
+pub mod seed;
 pub mod site;
 pub mod stock;
 pub mod storage;

@@ -1,0 +1,20 @@
+{
+  "settings": {
+    "proforma_validity_days": 30,
+    "company_phone": "+250 788 000 000",
+    "company_email": "info@example.com",
+    "company_address": "KN 4 Ave, Kigali, Rwanda",
+    "company_hours": "Mon–Sat, 8:00–18:00",
+    "tagline_en": "Quality goods for homes and businesses across Rwanda.",
+    "tagline_rw": "Ibicuruzwa byiza ku ngo n'ibigo mu Rwanda hose.",
+    "about_en": "E,Losung Ltd supplies quality products to households, shops and businesses. We keep stock in several stores so you can collect quickly, and our team prepares a quote for any order.",
+    "about_rw": "E,Losung Ltd itanga ibicuruzwa byiza ku ngo, amaduka n'ibigo. Dufite ububiko mu maduka atandukanye kugira ngo ubone ibyo ukeneye vuba, kandi itsinda ryacu rigutegurira igiciro cy'ibyo ushaka byose.",
+    "show_prices": false
+  },
+  "main_store": {
+    "code": "MAIN",
+    "name": "Kigali Main Store",
+    "location": "KN 4 Ave, Kigali",
+    "phone": "+250 788 000 000"
+  }
+}

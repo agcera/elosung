@@ -106,7 +106,7 @@ Test files are under `backend/api/tests/`; "db" = `db_rules.rs`, "auth" = `auth_
 | Requirement | Status | Evidence / note |
 |---|---|---|
 | CI | Done | `.github/workflows/ci.yml`: backend and app checks with coverage, and the e2e suite against a fresh database (not run on GitHub from here; its admin setup step was run locally against an empty database) |
-| README, `.env.example`, admin bootstrap without default password | Done | `README.md`; `bootstrap-admin` command |
+| README, `.env.example`, admin bootstrap without default password | Done | `README.md`; `seed prod` command (`tests/seed_api.rs`) |
 | Deployment, backup/restore, SMTP docs | Done | `docs/deploy.md`, `docs/backup-restore.md`, `docs/email.md` |
 | Web build, Android debug APK, iOS simulator build | Done | Plan, phase 7d |
 | Test coverage | Done | Measured 2026-12-13: backend 86% of lines (`cargo llvm-cov`); app jest 24% of lines (most screens are covered by e2e, which is not measured). Reports uploaded by CI |

@@ -27,10 +27,10 @@ The production stack runs on one Linux server with Docker: Caddy (HTTPS, web app
    ```
 
    The database roles are created on the first start of an empty volume. The API applies migrations at start-up as the schema owner, then serves as `elosung_app`.
-4. Create the first administrator. It prints a one-time activation link (valid 48 hours); there is no default password:
+4. Seed the company data and the first administrator. Edit `backend/seeds/company.json` (contact details, public texts, main store) before building, then run the command below. It prints a one-time activation link (valid 48 hours); there is no default password. Running it again updates the company settings and creates nothing else:
 
    ```bash
-   docker compose -f deploy/docker-compose.prod.yml --env-file deploy/.env exec api elosung-api bootstrap-admin admin@example.com "Full Name"
+   make prod-seed SEED_ADMIN_EMAIL=admin@example.com SEED_ADMIN_NAME="Full Name"
    ```
 
 5. Check `https://<DOMAIN>/api/v1/health` and sign in on `https://<DOMAIN>`.

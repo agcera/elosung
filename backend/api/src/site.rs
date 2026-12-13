@@ -127,6 +127,17 @@ async fn put_settings(
     Json(s): Json<Settings>,
 ) -> ApiResult<Json<Settings>> {
     user.require(&[Role::Admin])?;
+    save_settings(&state, &user.ctx, Some(user.id), &s).await?;
+    load_settings(&state.db).await.map(Json)
+}
+
+/// Validates and stores the settings; shared by the settings screen and the prod seed.
+pub async fn save_settings(
+    state: &AppState,
+    ctx: &db::RequestContext,
+    actor: Option<Uuid>,
+    s: &Settings,
+) -> ApiResult<()> {
     if !(1..=crate::proformas::MAX_VALID_DAYS).contains(&s.proforma_validity_days) {
         return Err(ApiError::validation(
             "invalid_validity",
@@ -175,7 +186,7 @@ async fn put_settings(
         ),
         ("public.show_prices", json!(s.show_prices)),
     ];
-    let mut tx = db::begin(&state.db, &user.ctx).await?;
+    let mut tx = db::begin(&state.db, ctx).await?;
     for (key, value) in values {
         sqlx::query(
             "INSERT INTO settings (key, value, updated_by, updated_at) VALUES ($1, $2, $3, now())
@@ -185,12 +196,12 @@ async fn put_settings(
         )
         .bind(key)
         .bind(value)
-        .bind(user.id)
+        .bind(actor)
         .execute(&mut *tx)
         .await?;
     }
     tx.commit().await?;
-    load_settings(&state.db).await.map(Json)
+    Ok(())
 }
 
 // Product images -----------------------------------------------------------------

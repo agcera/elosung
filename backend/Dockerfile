@@ -10,6 +10,8 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/* \
  && useradd --system --uid 10001 elosung
 COPY --from=build /src/target/release/elosung-api /usr/local/bin/elosung-api
+COPY backend/seeds/company.json /usr/local/share/elosung/company.json
+ENV SEED_COMPANY_FILE=/usr/local/share/elosung/company.json
 USER elosung
 ENV BIND_ADDR=0.0.0.0:8080
 EXPOSE 8080
