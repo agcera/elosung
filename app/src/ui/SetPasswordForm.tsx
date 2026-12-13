@@ -1,11 +1,8 @@
-import { Link } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Text } from 'react-native';
 
 import { api, ApiError } from '../api/client';
 import { useI18n } from '../i18n';
-import { color, type } from '../theme';
-import { AuthCard } from './AuthCard';
+import { AuthBackLink, AuthCard } from './AuthCard';
 import { Banner, Button, Field } from './kit';
 import { PasswordFields } from './PasswordFields';
 
@@ -65,9 +62,7 @@ export function SetPasswordForm({
   }
 
   const back = (
-    <Link href="/sign-in" style={[type.label, { color: color.brand, textAlign: 'center' }]}>
-      <Text>{t.auth.backToSignIn}</Text>
-    </Link>
+    <AuthBackLink href="/sign-in" label={t.auth.backToSignIn} />
   );
 
   if (!token) {

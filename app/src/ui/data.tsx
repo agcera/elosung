@@ -1,10 +1,11 @@
-import { useState, type ReactNode } from 'react';
-import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, Text, View, type ViewStyle } from 'react-native';
+import { useEffect, useState, type ReactNode } from 'react';
+import { Animated, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { errorText } from '../errors';
 import { fill, useI18n } from '../i18n';
-import { color, radius, space, touch, type } from '../theme';
+import { useReducedMotion } from '../public/motion';
+import { color, elevation, font, radius, space, touch, type } from '../theme';
 import { Banner, Button, Card, Field } from './kit';
 
 export type Tone = 'neutral' | 'info' | 'success' | 'warning' | 'danger';
@@ -21,7 +22,7 @@ export function Badge({ label, tone = 'neutral' }: { label: string; tone?: Tone 
   const c = tones[tone];
   return (
     <View style={[styles.badge, { backgroundColor: c.bg }]}>
-      <Text style={[type.small, { color: c.fg, fontWeight: '600' }]}>{label}</Text>
+      <Text style={[type.small, { color: c.fg, fontFamily: font.medium }]}>{label}</Text>
     </View>
   );
 }
@@ -71,7 +72,7 @@ export function Row({
   const body = (
     <>
       <View style={{ flex: 1, gap: 2 }}>
-        <Text style={[type.body, { color: color.ink, fontWeight: '600' }]} numberOfLines={1}>
+        <Text style={[type.body, { color: color.ink, fontFamily: font.semibold }]} numberOfLines={1}>
           {title}
         </Text>
         {subtitle ? (
@@ -86,7 +87,7 @@ export function Row({
         ) : null}
       </View>
       <View style={{ alignItems: 'flex-end', gap: 4 }}>
-        {value ? <Text style={[type.body, styles.num, { color: color.ink, fontWeight: '600' }]}>{value}</Text> : null}
+        {value ? <Text style={[type.body, styles.num, { color: color.ink, fontFamily: font.semibold }]}>{value}</Text> : null}
         {detail ? <Text style={[type.small, { color: color.muted }]}>{detail}</Text> : null}
         {badge}
       </View>
@@ -97,7 +98,12 @@ export function Row({
     <Pressable
       accessibilityRole="button"
       onPress={onPress}
-      style={({ pressed }) => [styles.row, pressed && { backgroundColor: color.canvas }]}
+      style={(state) => [
+        styles.row,
+        rowMotion,
+        (state as { hovered?: boolean }).hovered && { backgroundColor: color.canvas },
+        state.pressed && { backgroundColor: color.brandTint },
+      ]}
     >
       {body}
     </Pressable>
@@ -117,10 +123,45 @@ export function ListBody<T>({
   empty?: string;
 }) {
   const { t } = useI18n();
-  if (query.isPending && !items) return <ActivityIndicator color={color.brand} />;
+  if (query.isPending && !items) return <SkeletonList />;
   if (query.isError && !items) return <ErrorRetry error={query.error} onRetry={() => query.refetch()} />;
   if (!items?.length) return <Text style={[type.body, { color: color.muted }]}>{empty ?? t.common.empty}</Text>;
   return <View style={styles.list}>{items.map(render)}</View>;
+}
+
+/** Pulsing grey block standing in for content that is loading. */
+export function Skeleton({ width = '100%', height = 14, style }: { width?: number | `${number}%`; height?: number; style?: ViewStyle }) {
+  const reduced = useReducedMotion();
+  const v = useState(() => new Animated.Value(0.55))[0];
+  useEffect(() => {
+    if (reduced) return;
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(v, { toValue: 1, duration: 700, useNativeDriver: Platform.OS !== 'web' }),
+        Animated.timing(v, { toValue: 0.55, duration: 700, useNativeDriver: Platform.OS !== 'web' }),
+      ]),
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [reduced, v]);
+  return <Animated.View style={[{ width, height, borderRadius: 8, backgroundColor: color.border, opacity: v }, style]} />;
+}
+
+export function SkeletonList({ rows = 5 }: { rows?: number }) {
+  const { t } = useI18n();
+  return (
+    <View style={styles.list} accessibilityLabel={t.common.loading} accessibilityRole="progressbar">
+      {Array.from({ length: rows }, (_, i) => (
+        <View key={i} style={[styles.row, { minHeight: 64 }]}>
+          <View style={{ flex: 1, gap: 8 }}>
+            <Skeleton width="45%" height={14} />
+            <Skeleton width="30%" height={10} />
+          </View>
+          <Skeleton width={72} height={14} />
+        </View>
+      ))}
+    </View>
+  );
 }
 
 export function ErrorRetry({ error, onRetry }: { error: unknown; onRetry: () => void }) {
@@ -178,7 +219,7 @@ export function KV({ label, value, strong }: { label: string; value: ReactNode; 
     <View style={styles.kv}>
       <Text style={[type.body, { color: color.muted, flexShrink: 0 }]}>{label}</Text>
       {typeof value === 'string' || typeof value === 'number' ? (
-        <Text style={[type.body, styles.num, { color: color.ink, textAlign: 'right', flexShrink: 1, fontWeight: strong ? '700' : '400' }]}>
+        <Text style={[type.body, styles.num, { color: color.ink, textAlign: 'right', flexShrink: 1, fontFamily: strong ? font.bold : font.body }]}>
           {value}
         </Text>
       ) : (
@@ -216,9 +257,9 @@ export function Segmented<V extends string>({
               accessibilityRole="radio"
               accessibilityState={{ checked: on }}
               onPress={() => onChange(o.value)}
-              style={[styles.chip, on && { backgroundColor: color.brandTint, borderColor: color.brand }]}
+              style={[styles.chip, on && { backgroundColor: color.brand, borderColor: color.brand }]}
             >
-              <Text style={[type.label, { color: on ? color.brandDark : color.text }]}>{o.label}</Text>
+              <Text style={[type.label, { color: on ? '#FFFFFF' : color.text }]}>{o.label}</Text>
             </Pressable>
           );
         })}
@@ -246,7 +287,7 @@ export function Check({ label, value, onChange }: { label: string; value: boolea
       style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, minHeight: touch }}
     >
       <View style={[styles.box, value && { backgroundColor: color.brand, borderColor: color.brand }]}>
-        {value ? <Text style={{ color: '#fff', fontWeight: '700', lineHeight: 16 }}>✓</Text> : null}
+        {value ? <Text style={{ color: '#fff', fontFamily: font.bold, lineHeight: 16 }}>✓</Text> : null}
       </View>
       <Text style={[type.body, { color: color.text, flexShrink: 1 }]}>{label}</Text>
     </Pressable>
@@ -319,7 +360,7 @@ export function ReasonDialog({
 }
 
 const styles = StyleSheet.create({
-  badge: { alignSelf: 'flex-start', paddingHorizontal: space.sm, paddingVertical: 2, borderRadius: radius.sm },
+  badge: { alignSelf: 'flex-start', paddingHorizontal: space.sm + 2, paddingVertical: 2, borderRadius: 999 },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -331,16 +372,16 @@ const styles = StyleSheet.create({
     borderBottomColor: color.border,
     backgroundColor: color.surface,
   },
-  list: { borderRadius: radius.md, borderWidth: 1, borderColor: color.border, overflow: 'hidden', backgroundColor: color.surface },
+  list: { borderRadius: radius.md, borderWidth: 1, borderColor: color.border, overflow: 'hidden', backgroundColor: color.surface, ...elevation },
   num: { fontVariant: ['tabular-nums'] },
   sectionHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.md },
   kv: { flexDirection: 'row', justifyContent: 'space-between', gap: space.lg, paddingVertical: 2 },
-  toolbar: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
+  toolbar: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-start', gap: space.sm },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
   chip: {
     minHeight: 40,
-    paddingHorizontal: space.md,
-    borderRadius: radius.md,
+    paddingHorizontal: space.lg,
+    borderRadius: 999,
     borderWidth: 1,
     borderColor: color.border,
     backgroundColor: color.surface,
@@ -355,7 +396,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  backdrop: { flex: 1, backgroundColor: 'rgba(31,27,22,0.45)', justifyContent: 'center', alignItems: 'center', padding: space.lg },
+  backdrop: { flex: 1, backgroundColor: 'rgba(6,38,28,0.45)', justifyContent: 'center', alignItems: 'center', padding: space.lg },
   sheet: {
     width: '100%',
     maxWidth: 560,
@@ -363,5 +404,8 @@ const styles = StyleSheet.create({
     backgroundColor: color.surface,
     borderRadius: radius.lg,
     padding: space.lg,
+    ...elevation,
   },
 });
+
+const rowMotion = Platform.OS === 'web' ? ({ transitionProperty: 'background-color', transitionDuration: '150ms' } as object) : null;

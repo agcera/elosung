@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Link, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import type { ReactNode } from 'react';
-import { Linking, Pressable, ScrollView, Text, View } from 'react-native';
+import { Platform, Pressable, ScrollView, Text, View, type PressableStateCallbackType } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useApi } from '../api/hooks';
@@ -10,7 +10,7 @@ import type { PublicProduct, PublicSite } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
 import { moneyShort } from '../format';
 import { useI18n, type Language } from '../i18n';
-import { color, radius, space, type } from '../theme';
+import { color, font, space, type } from '../theme';
 import { Badge } from '../ui/data';
 import { Button } from '../ui/kit';
 import { useLayoutKind } from '../ui/layout';
@@ -30,7 +30,7 @@ export function PublicShell({ children }: { children: ReactNode }) {
     <QueryClientProvider client={publicClient}>
       <SafeAreaView style={{ flex: 1, backgroundColor: color.canvas }} edges={['top', 'left', 'right']}>
         <StatusBar style="dark" />
-        <ScrollView contentContainerStyle={{ flexGrow: 1 }} keyboardShouldPersistTaps="handled">
+        <ScrollView contentContainerStyle={{ flexGrow: 1 }} keyboardShouldPersistTaps="handled" stickyHeaderIndices={[0]}>
           <Header />
           <View style={{ flex: 1 }}>{children}</View>
           <Footer />
@@ -64,8 +64,11 @@ export function useSite() {
 function NavLink({ href, label }: { href: '/' | '/catalogue' | '/quote'; label: string }) {
   return (
     <Link href={href} asChild>
-      <Pressable accessibilityRole="link" style={{ minHeight: 40, justifyContent: 'center', paddingHorizontal: space.sm }}>
-        <Text style={[type.label, { color: color.text }]}>{label}</Text>
+      <Pressable accessibilityRole="link" style={{ minHeight: 40, justifyContent: 'center', paddingHorizontal: space.md }}>
+        {(state) => {
+          const { hovered } = state as PressableStateCallbackType & { hovered?: boolean };
+          return <Text style={{ fontFamily: font.semibold, fontSize: 14, color: hovered ? color.brand : color.text }}>{label}</Text>;
+        }}
       </Pressable>
     </Link>
   );
@@ -78,7 +81,7 @@ function LanguageSwitch() {
     { code: 'rw', label: 'RW' },
   ];
   return (
-    <View accessibilityRole="radiogroup" style={{ flexDirection: 'row', borderWidth: 1, borderColor: color.border, borderRadius: radius.md, overflow: 'hidden' }}>
+    <View accessibilityRole="radiogroup" style={{ flexDirection: 'row', padding: 3, gap: 2, backgroundColor: color.brandTint, borderRadius: 999 }}>
       {opts.map((o) => (
         <Pressable
           key={o.code}
@@ -86,9 +89,9 @@ function LanguageSwitch() {
           accessibilityLabel={o.code === 'en' ? 'English' : 'Kinyarwanda'}
           accessibilityState={{ checked: lang === o.code }}
           onPress={() => setLang(o.code)}
-          style={{ paddingHorizontal: space.sm, minHeight: 36, justifyContent: 'center', backgroundColor: lang === o.code ? color.brandTint : color.surface }}
+          style={{ paddingHorizontal: 10, minHeight: 34, justifyContent: 'center', borderRadius: 999, backgroundColor: lang === o.code ? color.surface : 'transparent' }}
         >
-          <Text style={[type.label, { color: lang === o.code ? color.brandDark : color.muted }]}>{o.label}</Text>
+          <Text style={{ fontFamily: font.bold, fontSize: 12, color: lang === o.code ? color.brand : color.muted }}>{o.label}</Text>
         </Pressable>
       ))}
     </View>
@@ -104,7 +107,14 @@ function Header() {
   const signedIn = auth.status === 'signedIn';
   const quoteLabel = picked ? `${t.site.navQuote} (${picked})` : t.site.navQuote;
   return (
-    <View style={{ backgroundColor: color.surface, borderBottomWidth: 1, borderBottomColor: color.border }}>
+    <View
+      style={{
+        backgroundColor: 'rgba(255,255,255,0.86)',
+        borderBottomWidth: 1,
+        borderBottomColor: 'rgba(13,27,22,0.08)',
+        ...(Platform.OS === 'web' ? ({ backdropFilter: 'saturate(180%) blur(14px)' } as object) : null),
+      }}
+    >
       <View
         style={{
           width: '100%',
@@ -116,11 +126,13 @@ function Header() {
         }}
       >
         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.md }}>
-          <Link href="/" asChild>
-            <Pressable accessibilityRole="link" accessibilityLabel={t.site.home}>
-              <Logo size={phone ? 30 : 36} />
-            </Pressable>
-          </Link>
+          <View style={{ flex: phone ? undefined : 1, alignItems: 'flex-start' }}>
+            <Link href="/" asChild>
+              <Pressable accessibilityRole="link" accessibilityLabel={t.site.home}>
+                <Logo size={phone ? 30 : 36} />
+              </Pressable>
+            </Link>
+          </View>
           {phone ? null : (
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.xs }}>
               <NavLink href="/" label={t.site.home} />
@@ -128,13 +140,15 @@ function Header() {
               <NavLink href="/quote" label={quoteLabel} />
             </View>
           )}
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm }}>
+          <View style={{ flex: phone ? undefined : 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: space.sm }}>
             <LanguageSwitch />
-            <Button
-              variant="secondary"
-              label={signedIn ? t.nav.dashboard : t.auth.signIn}
+            <Pressable
+              accessibilityRole="button"
               onPress={() => router.push(signedIn ? '/dashboard' : '/sign-in')}
-            />
+              style={({ pressed }) => ({ minHeight: 40, justifyContent: 'center', paddingHorizontal: 18, borderRadius: 999, backgroundColor: color.ink, opacity: pressed ? 0.85 : 1 })}
+            >
+              <Text style={{ fontFamily: font.bold, fontSize: 14, color: '#FFFFFF' }}>{signedIn ? t.nav.dashboard : t.auth.signIn}</Text>
+            </Pressable>
           </View>
         </View>
         {phone ? (
@@ -149,44 +163,32 @@ function Header() {
   );
 }
 
-export function ContactLines({ site }: { site: PublicSite }) {
-  const { t } = useI18n();
-  const line = (label: string, value: string, onPress?: () => void) =>
-    value ? (
-      <Text key={label} style={[type.body, { color: color.text }]}>
-        <Text style={{ fontWeight: '600' }}>{label}: </Text>
-        {onPress ? (
-          <Text accessibilityRole="link" onPress={onPress} style={{ color: color.brand, textDecorationLine: 'underline' }}>
-            {value}
-          </Text>
-        ) : (
-          value
-        )}
-      </Text>
-    ) : null;
-  return (
-    <View style={{ gap: space.xs }}>
-      {line(t.site.phone, site.phone, () => Linking.openURL(`tel:${site.phone.replace(/\s/g, '')}`))}
-      {line(t.site.email, site.email, () => Linking.openURL(`mailto:${site.email}`))}
-      {line(t.site.address, site.address)}
-      {line(t.site.hours, site.hours)}
-    </View>
-  );
-}
-
 function Footer() {
   const { t } = useI18n();
   const site = useSite().data;
+  const phone = useLayoutKind() === 'phone';
   return (
-    <View style={{ backgroundColor: color.brandDark }}>
-      <View style={{ width: '100%', maxWidth: CONTENT_WIDTH, alignSelf: 'center', padding: space.xl, gap: space.sm }}>
-        <Logo size={28} inverse />
-        {site ? (
-          <Text style={[type.small, { color: '#F4EFE6' }]}>
-            {[site.phone, site.email, site.address].filter(Boolean).join(' · ')}
-          </Text>
-        ) : null}
-        <Text style={[type.small, { color: '#D9CFBF' }]}>
+    <View style={{ backgroundColor: color.brandDeep }}>
+      <View style={{ width: '100%', maxWidth: CONTENT_WIDTH, alignSelf: 'center', paddingHorizontal: phone ? space.lg : space.xl, paddingVertical: 48, gap: 28 }}>
+        <View style={{ flexDirection: phone ? 'column' : 'row', justifyContent: 'space-between', gap: 24 }}>
+          <View style={{ gap: 12, maxWidth: 420 }}>
+            <Logo size={30} inverse />
+            {site ? (
+              <Text style={{ fontFamily: font.body, fontSize: 14, lineHeight: 22, color: color.onDarkMuted }}>
+                {[site.phone, site.email, site.address].filter(Boolean).join(' · ')}
+              </Text>
+            ) : null}
+          </View>
+          <View style={{ flexDirection: 'row', gap: 20, flexWrap: 'wrap' }}>
+            {([['/', t.site.home], ['/catalogue', t.site.navProducts], ['/quote', t.site.navQuote]] as const).map(([href, label]) => (
+              <Link key={href} href={href} style={{ fontFamily: font.semibold, fontSize: 14, color: color.onDark }}>
+                {label}
+              </Link>
+            ))}
+          </View>
+        </View>
+        <View style={{ height: 1, backgroundColor: 'rgba(255,255,255,0.1)' }} />
+        <Text style={{ fontFamily: font.body, fontSize: 12, color: color.onDarkMuted }}>
           © {new Date().getFullYear()} E,Losung Ltd · {t.site.rights}
         </Text>
       </View>
@@ -219,22 +221,32 @@ function ProductCard({ product: p, showPrice }: { product: PublicProduct; showPr
   const picked = useQuoteList().some((l) => l.product.id === p.id);
   const name = lang === 'rw' ? p.name_rw : p.name_en;
   return (
+    <Pressable accessible={false} style={{ flex: 1 }}>
+      {(state) => {
+        const { hovered } = state as PressableStateCallbackType & { hovered?: boolean };
+        return (
     <View
       style={{
         flex: 1,
         backgroundColor: color.surface,
-        borderRadius: radius.lg,
+        borderRadius: 20,
         borderWidth: 1,
-        borderColor: color.border,
+        borderColor: hovered ? color.brand : color.border,
         padding: space.md,
         gap: space.sm,
+        transform: [{ translateY: hovered ? -4 : 0 }],
+        shadowColor: color.brandDeep,
+        shadowOpacity: hovered ? 0.14 : 0.04,
+        shadowRadius: hovered ? 24 : 10,
+        shadowOffset: { width: 0, height: hovered ? 14 : 4 },
+        ...(Platform.OS === 'web' ? ({ transitionDuration: '220ms', transitionProperty: 'transform, box-shadow, border-color' } as object) : null),
       }}
     >
-      <ProductPhoto productId={p.id} imageKey={p.image_key} label={name} />
+      <ProductPhoto productId={p.id} imageKey={p.image_key} label={name} style={{ borderRadius: 14 }} />
       <Text style={[type.small, { color: color.muted }]} numberOfLines={1}>
         {lang === 'rw' ? p.category_rw : p.category_en}
       </Text>
-      <Text style={[type.body, { color: color.ink, fontWeight: '600' }]} numberOfLines={2}>
+      <Text style={{ fontFamily: font.bold, fontSize: 15, lineHeight: 21, color: color.ink, ...(Platform.OS === 'web' ? ({ textWrap: 'pretty' } as object) : null) }} numberOfLines={2}>
         {name}
       </Text>
       {p.brand ? (
@@ -252,10 +264,13 @@ function ProductCard({ product: p, showPrice }: { product: PublicProduct; showPr
       </View>
       <View style={{ flex: 1 }} />
       <Button
-        variant={picked ? 'ghost' : 'secondary'}
+        variant={picked ? 'soft' : 'secondary'}
         label={picked ? t.site.addedToQuote : t.site.addToQuote}
         onPress={() => (picked ? quoteList.remove(p.id) : quoteList.add(p))}
       />
     </View>
+        );
+      }}
+    </Pressable>
   );
 }

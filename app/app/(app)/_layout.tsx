@@ -1,13 +1,13 @@
 import { Link, Redirect, Slot, usePathname, useRouter } from 'expo-router';
 import { Tabs } from 'expo-router/js-tabs';
-import { ActivityIndicator, Pressable, ScrollView, Text, View } from 'react-native';
+import { ActivityIndicator, Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useAuth } from '../../src/auth/AuthProvider';
 import { useI18n } from '../../src/i18n';
 import { MORE, NAV, navFor, phoneTabs, type RouteName } from '../../src/nav';
 import { QueryProvider } from '../../src/query';
-import { color, space, type } from '../../src/theme';
+import { color, font, space, type } from '../../src/theme';
 import { Icon } from '../../src/ui/icons';
 import { Centered } from '../../src/ui/kit';
 import { useLayoutKind } from '../../src/ui/layout';
@@ -54,7 +54,8 @@ function PhoneTabs() {
         headerShown: false,
         tabBarActiveTintColor: color.brand,
         tabBarInactiveTintColor: color.muted,
-        tabBarStyle: { borderTopColor: color.border },
+        tabBarStyle: { borderTopColor: color.border, ...(Platform.OS === 'web' ? { height: 60, paddingTop: 4, paddingBottom: 6 } : null) },
+        tabBarLabelStyle: { fontFamily: font.semibold, fontSize: 11, lineHeight: 14 },
       }}
     >
       {shown.map((item) => (
@@ -97,7 +98,7 @@ function SidebarShell({ compact }: { compact: boolean }) {
           borderRightColor: color.border,
         }}
       >
-        <View style={{ padding: space.lg, alignItems: compact ? 'center' : 'flex-start' }}>
+        <View style={{ padding: space.lg, paddingBottom: space.md, alignItems: compact ? 'center' : 'flex-start' }}>
           <Link href="/" asChild>
             <Pressable accessibilityRole="link" accessibilityLabel={t.site.home}>
               {compact ? <LogoMark size={36} /> : <Logo size={30} />}
@@ -114,16 +115,22 @@ function SidebarShell({ compact }: { compact: boolean }) {
                   onPress={() => router.navigate(item.href)}
                   accessibilityRole="menuitem"
                   accessibilityState={{ selected: active }}
-                  style={({ pressed }) => ({
+                  style={(state) => ({
                     flexDirection: compact ? 'column' : 'row',
                     alignItems: 'center',
                     gap: compact ? space.xs : space.md,
-                    paddingVertical: space.md,
+                    paddingVertical: compact ? space.md : 10,
                     paddingHorizontal: space.md,
-                    borderRadius: 8,
-                    backgroundColor: active ? color.brandTint : pressed ? color.canvas : 'transparent',
+                    borderRadius: 12,
+                    backgroundColor: active
+                      ? color.brandTint
+                      : state.pressed || (state as { hovered?: boolean }).hovered
+                        ? color.canvas
+                        : 'transparent',
+                    ...navMotion,
                   })}
                 >
+                  {active && !compact ? <View style={{ position: 'absolute', left: 0, top: 10, bottom: 10, width: 3, borderRadius: 2, backgroundColor: color.brand }} /> : null}
                   <View>
                     <Icon name={item.icon} color={tint} />
                     {compact && counts[item.route] ? (
@@ -136,7 +143,7 @@ function SidebarShell({ compact }: { compact: boolean }) {
                     numberOfLines={2}
                     style={[
                       compact ? type.small : type.label,
-                      { color: active ? color.brandDark : color.text, textAlign: compact ? 'center' : 'left' },
+                      { color: active ? color.brandDark : color.text, textAlign: compact ? 'center' : 'left', fontFamily: active ? font.bold : font.medium },
                       compact ? null : { flex: 1 },
                     ]}
                   >
@@ -154,3 +161,5 @@ function SidebarShell({ compact }: { compact: boolean }) {
     </View>
   );
 }
+
+const navMotion = Platform.OS === 'web' ? ({ transitionProperty: 'background-color', transitionDuration: '150ms' } as object) : {};

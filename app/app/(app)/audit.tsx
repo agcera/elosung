@@ -6,7 +6,7 @@ import { useApi } from '../../src/api/hooks';
 import type { AuditEntry, Page } from '../../src/api/types';
 import { dateTime } from '../../src/format';
 import { useI18n } from '../../src/i18n';
-import { color, radius, space, type } from '../../src/theme';
+import { color, font, radius, space, type } from '../../src/theme';
 import { KV, ListBody, Pager, Row, Section, Segmented, Sheet } from '../../src/ui/data';
 import { DateRange, PickField, rangeOk, today } from '../../src/ui/form';
 import { Button, Screen } from '../../src/ui/kit';
@@ -77,7 +77,7 @@ export default function AuditScreen() {
               <View style={{ borderWidth: 1, borderColor: color.border, borderRadius: radius.md, padding: space.md, gap: space.xs }}>
                 {changedFields(open).map((f) => (
                   <Text key={f.key} style={[type.small, { color: color.ink }]}>
-                    <Text style={{ fontWeight: '600' }}>{f.key}: </Text>
+                    <Text style={{ fontFamily: font.semibold }}>{f.key}: </Text>
                     {open.action === 'UPDATE' ? `${show(f.before)} → ${show(f.after)}` : show(f.after ?? f.before)}
                   </Text>
                 ))}

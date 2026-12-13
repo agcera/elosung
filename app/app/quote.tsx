@@ -1,16 +1,20 @@
 import { useMutation } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Platform, Pressable, Text, View } from 'react-native';
 
 import { api } from '../src/api/client';
 import { useI18n } from '../src/i18n';
-import { Band, ContactLines, PublicShell, useSite } from '../src/public/PublicShell';
+import { GlowBackdrop, SoftBackdrop } from '../src/public/Backdrop';
+import { Reveal } from '../src/public/motion';
+import { Band, PublicShell, useSite } from '../src/public/PublicShell';
 import { quoteList, useQuoteList } from '../src/public/quoteList';
-import { color, radius, space, type } from '../src/theme';
+import { body, ContactRow, contactRows, display, PageHero, Panel, PillButton, TextLink } from '../src/public/ui';
+import { color, font, space } from '../src/theme';
 import { ActionError } from '../src/ui/data';
 import { dec, isDecimal } from '../src/ui/form';
-import { Banner, Button, Card, Field } from '../src/ui/kit';
+import { Icon } from '../src/ui/icons';
+import { Banner, Field } from '../src/ui/kit';
 import { useLayoutKind } from '../src/ui/layout';
 import { ProductPhoto } from '../src/ui/ProductImage';
 
@@ -76,77 +80,150 @@ function QuoteBody() {
 
   if (sent) {
     return (
-      <Band>
-        <Card style={{ gap: space.md, maxWidth: 640 }}>
-          <Text style={[type.title, { color: color.ink }]} accessibilityRole="header">
-            {s.quoteSentTitle}
-          </Text>
-          <Text style={[type.body, { color: color.text }]}>{s.quoteSentText}</Text>
-          <View style={{ flexDirection: 'row', gap: space.sm, flexWrap: 'wrap' }}>
-            <Button label={s.browseProducts} onPress={() => router.push('/catalogue')} />
-            <Button variant="secondary" label={s.home} onPress={() => router.push('/')} />
-          </View>
-        </Card>
-      </Band>
+      <View style={{ overflow: 'hidden', flex: 1 }}>
+        <SoftBackdrop id="quote-sent" />
+        <Band style={{ paddingVertical: phone ? 56 : 112, alignItems: 'center' }}>
+          <Reveal style={{ width: '100%', maxWidth: 560 }}>
+            <Panel style={{ alignItems: 'center', padding: phone ? 28 : 48, gap: 20 }}>
+              <View style={{ width: 84, height: 84, borderRadius: 42, backgroundColor: color.brand, alignItems: 'center', justifyContent: 'center', shadowColor: color.brand, shadowOpacity: 0.35, shadowRadius: 24, shadowOffset: { width: 0, height: 10 } }}>
+                <Icon name="check" size={40} color="#FFFFFF" />
+              </View>
+              <Text style={[display(phone ? 28 : 34), { color: color.ink, textAlign: 'center' }]} accessibilityRole="header">
+                {s.quoteSentTitle}
+              </Text>
+              <Text style={[body(16), { color: color.muted, textAlign: 'center' }]}>{s.quoteSentText}</Text>
+              <View style={{ flexDirection: 'row', gap: 24, flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center' }}>
+                <PillButton tone="brand" label={s.browseProducts} icon="arrowRight" onPress={() => router.push('/catalogue')} />
+                <TextLink label={s.home} onPress={() => router.push('/')} />
+              </View>
+            </Panel>
+          </Reveal>
+        </Band>
+      </View>
     );
   }
 
+  const contacts = site ? contactRows(site) : [];
+
   return (
-    <Band>
-      <Text style={[type.title, { color: color.ink }]} accessibilityRole="header">
-        {s.quoteTitle}
-      </Text>
-      <Text style={[type.body, { color: color.muted, maxWidth: 720 }]}>{s.quoteIntro}</Text>
-      <View style={{ flexDirection: phone ? 'column' : 'row', gap: space.xl, alignItems: 'flex-start' }}>
-        <Card style={{ flex: phone ? undefined : 3, gap: space.md, width: phone ? '100%' : undefined }}>
-          <Text style={[type.heading, { color: color.ink }]}>{s.chosenProducts}</Text>
-          {lines.length ? (
-            lines.map((l) => (
-              <View key={l.product.id} style={{ flexDirection: 'row', gap: space.md, alignItems: 'center' }}>
-                <ProductPhoto productId={l.product.id} imageKey={l.product.image_key} label={l.product.name_en} style={{ width: 56 }} />
-                <View style={{ flex: 1, gap: 2 }}>
-                  <Text style={[type.body, { color: color.ink, fontWeight: '600' }]} numberOfLines={2}>
-                    {lang === 'rw' ? l.product.name_rw : l.product.name_en}
-                  </Text>
-                  <Pressable accessibilityRole="button" onPress={() => quoteList.remove(l.product.id)} style={{ alignSelf: 'flex-start', minHeight: 32, justifyContent: 'center' }}>
-                    <Text style={[type.small, { color: color.danger }]}>{s.remove}</Text>
-                  </Pressable>
+    <>
+      <PageHero id="quote" title={s.quoteTitle} intro={s.quoteIntro} icons={['send', 'products', 'check']} />
+      <Band style={{ paddingVertical: phone ? 28 : 56 }}>
+        <View style={{ flexDirection: phone ? 'column' : 'row', gap: 28, alignItems: 'flex-start' }}>
+          <View style={{ flex: phone ? undefined : 3, gap: 20, width: phone ? '100%' : undefined }}>
+            <Reveal>
+              <Panel>
+                <StepTitle n={1} title={s.chosenProducts} count={lines.length} />
+                {lines.length ? (
+                  lines.map((l) => (
+                    <View key={l.product.id} style={{ flexDirection: 'row', flexWrap: phone ? 'wrap' : 'nowrap', gap: space.md, alignItems: 'center', padding: 10, borderRadius: 18, backgroundColor: color.canvas }}>
+                      <ProductPhoto productId={l.product.id} imageKey={l.product.image_key} label={l.product.name_en} style={{ width: 60, borderRadius: 12 }} />
+                      <View style={{ flex: 1, gap: 2 }}>
+                        <Text style={[body(15, font.bold), { color: color.ink, lineHeight: 21 }]} numberOfLines={2}>
+                          {lang === 'rw' ? l.product.name_rw : l.product.name_en}
+                        </Text>
+                        <Pressable accessibilityRole="button" onPress={() => quoteList.remove(l.product.id)} style={{ alignSelf: 'flex-start', minHeight: 32, justifyContent: 'center' }}>
+                          <Text style={{ fontFamily: font.semibold, fontSize: 13, color: color.danger }}>{s.remove}</Text>
+                        </Pressable>
+                      </View>
+                      {phone ? (
+                        <View style={{ width: '100%' }}>
+                          <Field
+                            label={`${t.common.qty} (${l.product.unit})`}
+                            value={l.qty}
+                            onChangeText={(v) => quoteList.setQty(l.product.id, v)}
+                            keyboardType="decimal-pad"
+                            error={qtyError(l.qty)}
+                          />
+                        </View>
+                      ) : (
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                          <Text style={[body(14, font.medium), { color: color.muted }]}>{`${t.common.qty} (${l.product.unit})`}</Text>
+                          <View style={{ width: 96 }}>
+                            <Field
+                              hideLabel
+                              label={`${t.common.qty} (${l.product.unit})`}
+                              value={l.qty}
+                              onChangeText={(v) => quoteList.setQty(l.product.id, v)}
+                              keyboardType="decimal-pad"
+                              error={qtyError(l.qty)}
+                            />
+                          </View>
+                        </View>
+                      )}
+                    </View>
+                  ))
+                ) : (
+                  <View style={{ flexDirection: 'row', gap: 14, alignItems: 'center', padding: 16, borderRadius: 18, borderWidth: 1, borderStyle: 'dashed', borderColor: color.border }}>
+                    <Icon name="products" size={24} color={color.muted} />
+                    <Text style={[body(15), { color: color.muted, flex: 1 }]}>{s.noneChosen}</Text>
+                  </View>
+                )}
+                <View style={{ alignSelf: 'flex-start' }}>
+                  <TextLink label={s.addProducts} onPress={() => router.push('/catalogue')} />
                 </View>
-                <View style={{ width: 110 }}>
-                  <Field
-                    label={`${t.common.qty} (${l.product.unit})`}
-                    value={l.qty}
-                    onChangeText={(v) => quoteList.setQty(l.product.id, v)}
-                    keyboardType="decimal-pad"
-                    error={qtyError(l.qty)}
-                  />
+              </Panel>
+            </Reveal>
+            <Reveal delay={100}>
+              <Panel>
+                <StepTitle n={2} title={s.yourDetails} />
+                <View style={{ flexDirection: phone ? 'column' : 'row', gap: 16 }}>
+                  <View style={{ flex: phone ? undefined : 1 }}>
+                    <Field label={s.yourName} value={f.name} onChangeText={set('name')} autoComplete="name" error={nameError} />
+                  </View>
+                  <View style={{ flex: phone ? undefined : 1 }}>
+                    <Field label={s.phone} value={f.phone} onChangeText={set('phone')} keyboardType="phone-pad" autoComplete="tel" error={phoneError} />
+                  </View>
                 </View>
+                <View style={{ flexDirection: phone ? 'column' : 'row', gap: 16 }}>
+                  <View style={{ flex: phone ? undefined : 1 }}>
+                    <Field label={`${s.email} (${t.site.optional})`} value={f.email} onChangeText={set('email')} keyboardType="email-address" autoCapitalize="none" autoComplete="email" />
+                  </View>
+                  <View style={{ flex: phone ? undefined : 1 }}>
+                    <Field label={`${s.company} (${t.site.optional})`} value={f.company} onChangeText={set('company')} />
+                  </View>
+                </View>
+                <Field label={s.message} hint={s.messageHint} value={f.message} onChangeText={set('message')} multiline numberOfLines={4} />
+                {needsSomething ? <Banner tone="danger">{s.needSomething}</Banner> : null}
+                <ActionError error={send.error} />
+                <View style={{ alignSelf: phone ? 'stretch' : 'flex-start' }}>
+                  <PillButton tone="brand" icon="send" label={s.sendRequest} busy={send.isPending} onPress={submit} />
+                </View>
+              </Panel>
+            </Reveal>
+          </View>
+          <Reveal delay={160} style={[{ flex: phone ? undefined : 2, width: phone ? '100%' : undefined }, !phone && Platform.OS === 'web' ? ({ position: 'sticky', top: 96 } as object) : null]}>
+            <View style={{ borderRadius: 28, overflow: 'hidden' }}>
+              <GlowBackdrop id="quote-contact" />
+              <View style={{ padding: 28, gap: 16 }}>
+                <Text style={[display(26), { color: '#FFFFFF' }]}>{s.contactTitle}</Text>
+                <Text style={[body(15), { color: color.onDarkMuted }]}>{s.contactIntro}</Text>
+                {contacts.map((c) => (
+                  <ContactRow key={c.icon} {...c} />
+                ))}
               </View>
-            ))
-          ) : (
-            <Text style={[type.body, { color: color.muted }]}>{s.noneChosen}</Text>
-          )}
-          <View style={{ alignSelf: 'flex-start' }}>
-            <Button variant="secondary" label={s.addProducts} onPress={() => router.push('/catalogue')} />
-          </View>
-          <View style={{ height: 1, backgroundColor: color.border, marginVertical: space.sm }} />
-          <Field label={s.yourName} value={f.name} onChangeText={set('name')} autoComplete="name" error={nameError} />
-          <Field label={s.phone} value={f.phone} onChangeText={set('phone')} keyboardType="phone-pad" autoComplete="tel" error={phoneError} />
-          <Field label={`${s.email} (${t.site.optional})`} value={f.email} onChangeText={set('email')} keyboardType="email-address" autoCapitalize="none" autoComplete="email" />
-          <Field label={`${s.company} (${t.site.optional})`} value={f.company} onChangeText={set('company')} />
-          <Field label={s.message} hint={s.messageHint} value={f.message} onChangeText={set('message')} multiline numberOfLines={4} />
-          {needsSomething ? <Banner tone="danger">{s.needSomething}</Banner> : null}
-          <ActionError error={send.error} />
-          <View style={{ alignSelf: 'flex-start' }}>
-            <Button label={s.sendRequest} busy={send.isPending} onPress={submit} />
-          </View>
-        </Card>
-        <View style={{ flex: phone ? undefined : 2, gap: space.md, padding: space.lg, borderRadius: radius.lg, borderWidth: 1, borderColor: color.border, backgroundColor: color.surface, width: phone ? '100%' : undefined }}>
-          <Text style={[type.heading, { color: color.ink }]}>{s.contactTitle}</Text>
-          <Text style={[type.small, { color: color.muted }]}>{s.contactIntro}</Text>
-          {site ? <ContactLines site={site} /> : null}
+            </View>
+          </Reveal>
         </View>
+      </Band>
+    </>
+  );
+}
+
+function StepTitle({ n, title, count }: { n: number; title: string; count?: number }) {
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+      <View style={{ width: 34, height: 34, borderRadius: 11, backgroundColor: color.accent, alignItems: 'center', justifyContent: 'center' }}>
+        <Text style={{ fontFamily: font.displayHeavy, fontSize: 16, color: color.ink }}>{n}</Text>
       </View>
-    </Band>
+      <Text style={[display(22), { color: color.ink, lineHeight: 28, flex: 1 }]} accessibilityRole="header">
+        {title}
+      </Text>
+      {count ? (
+        <View style={{ minWidth: 30, paddingHorizontal: 10, height: 30, borderRadius: 15, backgroundColor: color.brandTint, alignItems: 'center', justifyContent: 'center' }}>
+          <Text style={{ fontFamily: font.bold, fontSize: 13, color: color.brand }}>{count}</Text>
+        </View>
+      ) : null}
+    </View>
   );
 }

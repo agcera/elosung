@@ -20,12 +20,24 @@ export type IconName =
   | 'proformas'
   | 'more'
   | 'eye'
-  | 'eyeOff';
+  | 'eyeOff'
+  | 'store'
+  | 'bolt'
+  | 'briefcase'
+  | 'arrowRight'
+  | 'arrowLeft'
+  | 'search'
+  | 'send'
+  | 'check'
+  | 'phone'
+  | 'mail'
+  | 'pin'
+  | 'clock';
 
 const GEAR =
   'M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z';
 
-/** Line icons where they carry meaning: navigation and the password visibility toggle. */
+/** Line icons for navigation, controls and the public site. */
 export function Icon({ name, size = 22, color }: { name: IconName; size?: number; color: string }) {
   const s = { stroke: color, strokeWidth: 1.8, fill: 'none', strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const };
   return (
@@ -136,6 +148,55 @@ function shapes(name: IconName, s: object) {
         <>
           <Path d="M9.9 5.2A10.4 10.4 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-2.6 3.5M6.6 6.6A16.5 16.5 0 0 0 2 12s3.6 7 10 7a9.8 9.8 0 0 0 5.4-1.6" {...s} />
           <Path d="M9.9 9.9a3 3 0 0 0 4.2 4.2M3 3l18 18" {...s} />
+        </>
+      );
+    case 'store':
+      return <Path d="M3 9l1.5-5h15L21 9M3 9v11h18V9M3 9h18M9 20v-6h6v6" {...s} />;
+    case 'bolt':
+      return <Path d="M13 2L4 14h7l-1 8 9-12h-7z" {...s} />;
+    case 'briefcase':
+      return (
+        <>
+          <Rect x={3} y={7} width={18} height={13} rx={2} {...s} />
+          <Path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M3 13h18" {...s} />
+        </>
+      );
+    case 'arrowLeft':
+      return <Path d="M19 12H5M11 6l-6 6 6 6" {...s} />;
+    case 'arrowRight':
+      return <Path d="M5 12h14M13 6l6 6-6 6" {...s} />;
+    case 'search':
+      return (
+        <>
+          <Circle cx={11} cy={11} r={7} {...s} />
+          <Path d="M20 20l-4-4" {...s} />
+        </>
+      );
+    case 'send':
+      return <Path d="M22 2L11 13M22 2l-7 20-4-9-9-4z" {...s} />;
+    case 'check':
+      return <Path d="M4 12l5 5L20 6" {...s} />;
+    case 'phone':
+      return <Path d="M5 3h4l2 5-2.5 1.5a11 11 0 0 0 6 6L16 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 5a2 2 0 0 1 2-2z" {...s} />;
+    case 'mail':
+      return (
+        <>
+          <Rect x={3} y={5} width={18} height={14} rx={2} {...s} />
+          <Path d="M3 7l9 6 9-6" {...s} />
+        </>
+      );
+    case 'pin':
+      return (
+        <>
+          <Path d="M12 21s-7-6.2-7-12a7 7 0 0 1 14 0c0 5.8-7 12-7 12z" {...s} />
+          <Circle cx={12} cy={9} r={2.5} {...s} />
+        </>
+      );
+    case 'clock':
+      return (
+        <>
+          <Circle cx={12} cy={12} r={9} {...s} />
+          <Path d="M12 7v5l3 2" {...s} />
         </>
       );
   }

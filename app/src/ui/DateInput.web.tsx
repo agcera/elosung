@@ -1,6 +1,6 @@
 import { createElement } from 'react';
 
-import { color, radius, space, touch, type } from '../theme';
+import { color, font, radius, space, touch, type } from '../theme';
 import type { DateInputProps } from './DateInput.types';
 
 /** The browser's own date control, limited to `min`..`max` (YYYY-MM-DD). */
@@ -26,7 +26,7 @@ export function DateInput({ label, value, onChange, min, max, invalid }: DateInp
       backgroundColor: color.surface,
       color: color.ink,
       fontSize: type.body.fontSize,
-      fontFamily: 'inherit',
+      fontFamily: font.body,
     },
   });
 }

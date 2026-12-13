@@ -1,11 +1,9 @@
-import { Link, useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { Text } from 'react-native';
 
 import { api } from '../src/api/client';
 import { useI18n } from '../src/i18n';
-import { color, type } from '../src/theme';
-import { AuthCard } from '../src/ui/AuthCard';
+import { AuthBackLink, AuthCard } from '../src/ui/AuthCard';
 import { Banner, Button, Field } from '../src/ui/kit';
 import { SetPasswordForm } from '../src/ui/SetPasswordForm';
 
@@ -54,9 +52,7 @@ export default function ResetPassword() {
           <Button label={t.auth.sendLink} onPress={submit} busy={busy} disabled={!email.includes('@')} />
         </>
       ) : null}
-      <Link href="/sign-in" style={[type.label, { color: color.brand, textAlign: 'center' }]}>
-        <Text>{t.auth.backToSignIn}</Text>
-      </Link>
+      <AuthBackLink href="/sign-in" label={t.auth.backToSignIn} />
     </AuthCard>
   );
 }

@@ -1,7 +1,7 @@
 import { Text, View } from 'react-native';
 
 import { useApi } from '../api/hooks';
-import { color, type } from '../theme';
+import { color, font, type } from '../theme';
 
 /** Items waiting for the signed-in user, keyed by route (only non-zero counts are present). */
 export function useNavCounts(): Record<string, number> {
@@ -25,7 +25,7 @@ export function CountBadge({ count }: { count?: number }) {
         justifyContent: 'center',
       }}
     >
-      <Text style={[type.small, { color: '#FFFFFF', fontWeight: '700' }]}>{countLabel(count)}</Text>
+      <Text style={[type.small, { color: '#FFFFFF', fontFamily: font.bold }]}>{countLabel(count)}</Text>
     </View>
   );
 }

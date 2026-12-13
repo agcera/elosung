@@ -14,7 +14,7 @@ test('the homepage shows the company, popular products and the catalogue', async
   await expect(page.getByRole('heading', { name: /Everything your home/ })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Popular products' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'About us' })).toBeVisible();
-  await page.getByRole('button', { name: 'View all products' }).click();
+  await page.getByRole('link', { name: 'View all products' }).click();
   await expect(page.getByRole('heading', { name: 'Products' })).toBeVisible();
   await expect(page.getByText(/Products found: \d+/)).toBeVisible();
 });

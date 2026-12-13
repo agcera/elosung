@@ -1,11 +1,13 @@
-import { ActivityIndicator, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 
 import { useApi, useOnline, type Dashboard } from '../../src/api/hooks';
 import { useUser } from '../../src/auth/AuthProvider';
 import { dateTime, money, moneyShort, qty, qtyShort } from '../../src/format';
 import { fill, useI18n } from '../../src/i18n';
 import { color, space, type } from '../../src/theme';
-import { Banner, Button, Screen, Stat } from '../../src/ui/kit';
+import { Skeleton } from '../../src/ui/data';
+import type { IconName } from '../../src/ui/icons';
+import { Banner, Button, Card, Screen, Stat } from '../../src/ui/kit';
 
 export default function DashboardScreen() {
   const { t } = useI18n();
@@ -15,25 +17,25 @@ export default function DashboardScreen() {
   const d = q.data;
   const D = t.dashboard;
 
-  const stats: { label: string; value: string; full: string; detail?: string }[] = [];
+  const stats: { label: string; value: string; full: string; detail?: string; icon: IconName }[] = [];
   if (d) {
-    const add = (label: string, value: string | number | undefined, detail?: string, isMoney = true) => {
-      if (value !== undefined) stats.push({ label, value: isMoney ? moneyShort(value) : qtyShort(value), full: isMoney ? money(value) : qty(value), detail });
+    const add = (icon: IconName, label: string, value: string | number | undefined, detail?: string, isMoney = true) => {
+      if (value !== undefined) stats.push({ icon, label, value: isMoney ? moneyShort(value) : qtyShort(value), full: isMoney ? money(value) : qty(value), detail });
     };
-    add(D.salesToday, d.sales_today, d.invoices_today !== undefined ? fill(D.invoicesToday, { count: d.invoices_today }) : undefined);
-    add(D.salesMonth, d.sales_month);
-    add(D.paymentsMonth, d.payments_month);
-    add(D.expensesMonth, d.expenses_month);
-    add(D.grossProfitMonth, d.gross_profit_month);
-    add(D.netProfitMonth, d.net_profit_month);
-    add(user.role === 'CUSTOMER' ? D.yourDebt : D.customerDebt, d.customer_debt);
-    add(D.openInvoices, d.open_invoices, undefined, false);
-    add(D.lowStock, d.low_stock_products, undefined, false);
-    add(D.drafts, d.draft_sales, undefined, false);
-    add(D.pendingDiscounts, d.pending_discounts, undefined, false);
-    add(D.proformasMonth, d.proformas_month, undefined, false);
-    add(D.proformasOpen, d.proformas_open, undefined, false);
-    add(D.proformasConverted, d.proformas_converted_month, undefined, false);
+    add('sales', D.salesToday, d.sales_today, d.invoices_today !== undefined ? fill(D.invoicesToday, { count: d.invoices_today }) : undefined);
+    add('sales', D.salesMonth, d.sales_month);
+    add('payments', D.paymentsMonth, d.payments_month);
+    add('expenses', D.expensesMonth, d.expenses_month);
+    add('reports', D.grossProfitMonth, d.gross_profit_month);
+    add('reports', D.netProfitMonth, d.net_profit_month);
+    add('customers', user.role === 'CUSTOMER' ? D.yourDebt : D.customerDebt, d.customer_debt);
+    add('sales', D.openInvoices, d.open_invoices, undefined, false);
+    add('stock', D.lowStock, d.low_stock_products, undefined, false);
+    add('sales', D.drafts, d.draft_sales, undefined, false);
+    add('discounts', D.pendingDiscounts, d.pending_discounts, undefined, false);
+    add('proformas', D.proformasMonth, d.proformas_month, undefined, false);
+    add('proformas', D.proformasOpen, d.proformas_open, undefined, false);
+    add('proformas', D.proformasConverted, d.proformas_converted_month, undefined, false);
   }
 
   return (
@@ -43,7 +45,14 @@ export default function DashboardScreen() {
       </Text>
       {!online && d ? <Banner tone="warning">{t.common.offline}</Banner> : null}
       {q.isPending ? (
-        <ActivityIndicator color={color.brand} />
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.md }} accessibilityLabel={t.common.loading} accessibilityRole="progressbar">
+          {Array.from({ length: 6 }, (_, i) => (
+            <Card key={i} style={{ flexGrow: 1, flexBasis: 180, gap: space.sm }}>
+              <Skeleton width="60%" height={12} />
+              <Skeleton width="45%" height={26} />
+            </Card>
+          ))}
+        </View>
       ) : q.isError && !d ? (
         <View style={{ gap: space.md, alignItems: 'flex-start' }}>
           <Banner tone="danger">{t.common.error}</Banner>

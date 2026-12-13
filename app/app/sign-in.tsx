@@ -5,8 +5,8 @@ import { Text } from 'react-native';
 import { ApiError } from '../src/api/client';
 import { useAuth } from '../src/auth/AuthProvider';
 import { useI18n } from '../src/i18n';
-import { color, type } from '../src/theme';
-import { AuthCard } from '../src/ui/AuthCard';
+import { color, font } from '../src/theme';
+import { AuthBackLink, AuthCard } from '../src/ui/AuthCard';
 import { Banner, Button, Field, type TextInputRef } from '../src/ui/kit';
 
 export default function SignIn() {
@@ -62,12 +62,10 @@ export default function SignIn() {
         onSubmitEditing={submit}
       />
       <Button label={t.auth.signIn} onPress={submit} busy={busy} disabled={!identifier.trim() || !password} />
-      <Link href="/reset-password" style={[type.label, { color: color.brand, textAlign: 'center' }]}>
+      <Link href="/reset-password" style={{ fontFamily: font.bold, fontSize: 14, color: color.brand, textAlign: 'center' }}>
         <Text>{t.auth.forgot}</Text>
       </Link>
-      <Link href="/" style={[type.label, { color: color.muted, textAlign: 'center' }]}>
-        <Text>‹ {t.site.backToWebsite}</Text>
-      </Link>
+      <AuthBackLink href="/" label={t.site.backToWebsite} />
     </AuthCard>
   );
 }

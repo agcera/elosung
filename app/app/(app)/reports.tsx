@@ -8,7 +8,7 @@ import type { ReportColumn, ReportData } from '../../src/api/types';
 import { useUser } from '../../src/auth/AuthProvider';
 import { moneyShort, qtyShort } from '../../src/format';
 import { useI18n } from '../../src/i18n';
-import { color, radius, space, type } from '../../src/theme';
+import { color, font, radius, space, type } from '../../src/theme';
 import { ActionError, ErrorRetry, Section, Segmented, Toolbar } from '../../src/ui/data';
 import { DateRange, monthStart, rangeOk, StoreSelect, today } from '../../src/ui/form';
 import { Button, Screen } from '../../src/ui/kit';
@@ -142,7 +142,7 @@ function ReportTable({ data }: { data: ReportData }) {
               padding: space.sm,
               color: color.ink,
               textAlign: right(c) ? 'right' : 'left',
-              fontWeight: bold ? '700' : '400',
+              fontFamily: bold ? font.bold : font.body,
               fontVariant: ['tabular-nums'],
             },
           ]}

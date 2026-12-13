@@ -1,6 +1,9 @@
-import { forwardRef, useState, type ComponentRef, type ReactNode } from 'react';
+import { forwardRef, useEffect, useState, type ComponentRef, type ReactNode } from 'react';
 import {
   ActivityIndicator,
+  Animated,
+  Easing,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -14,8 +17,10 @@ import { useRouter, type Href } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useI18n } from '../i18n';
-import { color, radius, space, touch, type } from '../theme';
-import { Icon } from './icons';
+import { SoftBackdrop } from '../public/Backdrop';
+import { useReducedMotion } from '../public/motion';
+import { color, elevation, font, radius, space, touch, type } from '../theme';
+import { Icon, type IconName } from './icons';
 
 export function Screen({
   children,
@@ -31,16 +36,20 @@ export function Screen({
 }) {
   const router = useRouter();
   const { t } = useI18n();
+  const enter = useEnter();
   return (
     <SafeAreaView style={styles.screen} edges={['top', 'left', 'right']}>
+      <SoftBackdrop id="screen" />
       <ScrollView contentContainerStyle={styles.screenBody} keyboardShouldPersistTaps="handled">
+        <Animated.View style={[{ gap: space.lg }, enter]}>
         {back ? (
           <Pressable
             accessibilityRole="link"
             onPress={() => (router.canGoBack() ? router.back() : router.replace(back))}
-            style={{ alignSelf: 'flex-start', minHeight: 36, justifyContent: 'center', marginBottom: -space.sm }}
+            style={{ alignSelf: 'flex-start', minHeight: 36, flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: -space.sm }}
           >
-            <Text style={[type.label, { color: color.brand }]}>‹ {t.common.back}</Text>
+            <Icon name="arrowLeft" size={16} color={color.brand} />
+            <Text style={[type.label, { color: color.brand }]}>{t.common.back}</Text>
           </Pressable>
         ) : null}
         {title ? (
@@ -52,9 +61,24 @@ export function Screen({
           </View>
         ) : null}
         {children}
+        </Animated.View>
       </ScrollView>
     </SafeAreaView>
   );
+}
+
+/** Fade and short rise when a screen mounts; static under reduced motion. */
+function useEnter() {
+  const reduced = useReducedMotion();
+  const v = useState(() => new Animated.Value(0))[0];
+  useEffect(() => {
+    if (reduced) {
+      v.setValue(1);
+      return;
+    }
+    Animated.timing(v, { toValue: 1, duration: 320, easing: Easing.out(Easing.cubic), useNativeDriver: Platform.OS !== 'web' }).start();
+  }, [reduced, v]);
+  return { opacity: v, transform: [{ translateY: v.interpolate({ inputRange: [0, 1], outputRange: [10, 0] }) }] };
 }
 
 export function Card({ children, style }: { children: ReactNode; style?: ViewStyle }) {
@@ -64,7 +88,7 @@ export function Card({ children, style }: { children: ReactNode; style?: ViewSty
 type ButtonProps = {
   label: string;
   onPress: () => void;
-  variant?: 'primary' | 'secondary' | 'ghost' | 'danger';
+  variant?: 'primary' | 'secondary' | 'ghost' | 'soft' | 'danger';
   busy?: boolean;
   disabled?: boolean;
 };
@@ -78,9 +102,13 @@ export function Button({ label, onPress, variant = 'primary', busy, disabled }: 
       accessibilityState={{ disabled: !!off, busy: !!busy }}
       onPress={onPress}
       disabled={off}
-      style={({ pressed }) => [styles.button, v.box, pressed && { opacity: 0.85 }, off && { opacity: 0.5 }]}
+      style={({ pressed }) => [styles.button, v.box, pressed && { opacity: 0.85 }, disabled && !busy && styles.buttonOff]}
     >
-      {busy ? <ActivityIndicator color={v.text.color} /> : <Text style={[type.label, v.text]}>{label}</Text>}
+      {busy ? (
+        <ActivityIndicator color={v.text.color} />
+      ) : (
+        <Text style={[type.label, { fontFamily: font.bold, fontSize: 14 }, v.text, disabled && { color: color.muted }]}>{label}</Text>
+      )}
     </Pressable>
   );
 }
@@ -89,6 +117,7 @@ const buttonVariants = {
   primary: { box: { backgroundColor: color.brand }, text: { color: '#FFFFFF' } },
   secondary: { box: { backgroundColor: color.surface, borderWidth: 1, borderColor: color.border }, text: { color: color.ink } },
   ghost: { box: { backgroundColor: 'transparent' }, text: { color: color.brand } },
+  soft: { box: { backgroundColor: color.brandTint, borderWidth: 1, borderColor: color.brandTint }, text: { color: color.brand } },
   danger: { box: { backgroundColor: color.danger }, text: { color: '#FFFFFF' } },
 };
 
@@ -96,6 +125,8 @@ type FieldProps = TextInputProps & {
   label: string;
   error?: string | null;
   hint?: string;
+  /** Keeps the label for screen readers only, when the row already shows it. */
+  hideLabel?: boolean;
   /** Masks the value and adds a show/hide button; pass `shown` and `onShownChange` to control it. */
   password?: boolean;
   shown?: boolean;
@@ -105,13 +136,14 @@ type FieldProps = TextInputProps & {
 export type TextInputRef = ComponentRef<typeof TextInput>;
 
 export const Field = forwardRef<TextInputRef, FieldProps>(function Field(
-  { label, error, hint, style, password, shown, onShownChange, ...rest },
+  { label, error, hint, hideLabel, style, password, shown, onShownChange, ...rest },
   ref,
 ) {
   const { t } = useI18n();
   const [ownShown, setOwnShown] = useState(false);
   const visible = shown ?? ownShown;
   const toggle = () => (onShownChange ? onShownChange(!visible) : setOwnShown(!visible));
+  const [focused, setFocused] = useState(false);
   const input = (
     <TextInput
       ref={ref}
@@ -122,16 +154,25 @@ export const Field = forwardRef<TextInputRef, FieldProps>(function Field(
         rest.editable === false ? styles.readOnly : null,
         rest.multiline ? styles.multiline : null,
         password ? styles.passwordInput : null,
+        focused ? { borderColor: color.brand, ...(Platform.OS === 'web' ? ({ boxShadow: `0 0 0 3px ${color.brandTint}`, outlineStyle: 'none' } as object) : null) } : null,
         error ? { borderColor: color.danger } : null,
         style,
       ]}
       {...rest}
+      onFocus={(e) => {
+        setFocused(true);
+        rest.onFocus?.(e);
+      }}
+      onBlur={(e) => {
+        setFocused(false);
+        rest.onBlur?.(e);
+      }}
       secureTextEntry={password ? !visible : rest.secureTextEntry}
     />
   );
   return (
     <View style={{ gap: space.xs }}>
-      <Text style={[type.label, { color: color.text }]}>{label}</Text>
+      {hideLabel ? null : <Text style={[type.label, { color: color.text }]}>{label}</Text>}
       {password ? (
         <View style={styles.passwordWrap}>
           {input}
@@ -174,14 +215,23 @@ export function Banner({ tone, children }: { tone: 'info' | 'danger' | 'success'
 }
 
 /** `full` is the exact figure when `value` is shortened (1.51M); screen readers read it instead. */
-export function Stat({ label, value, full, detail }: { label: string; value: string; full?: string; detail?: string }) {
+export function Stat({ label, value, full, detail, icon }: { label: string; value: string; full?: string; detail?: string; icon?: IconName }) {
   return (
-    <Card style={{ flexGrow: 1, flexBasis: 160, gap: space.xs }}>
-      <Text style={[type.label, { color: color.muted }]}>{label}</Text>
+    <Card style={{ flexGrow: 1, flexBasis: 180, gap: space.xs, justifyContent: 'space-between' }}>
+      <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: space.sm }}>
+        {icon ? (
+          <View style={styles.statIcon}>
+            <Icon name={icon} size={16} color={color.brand} />
+          </View>
+        ) : null}
+        <Text style={[type.label, { color: color.muted, flexShrink: 1, paddingTop: icon ? 6 : 0 }]}>{label}</Text>
+      </View>
+      <View style={{ gap: 2 }}>
       <Text style={[type.figure, { color: color.ink }]} accessibilityLabel={full && full !== value ? full : undefined}>
         {value}
       </Text>
       {detail ? <Text style={[type.small, { color: color.muted }]}>{detail}</Text> : null}
+      </View>
     </Card>
   );
 }
@@ -191,8 +241,8 @@ export function Centered({ children }: { children: ReactNode }) {
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: color.canvas },
-  screenBody: { padding: space.lg, gap: space.lg, maxWidth: 1400, width: '100%', alignSelf: 'center' },
+  screen: { flex: 1, backgroundColor: color.canvas, overflow: 'hidden' },
+  screenBody: { padding: space.lg, paddingTop: space.xl, maxWidth: 1400, width: '100%', alignSelf: 'center' },
   titleRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: space.md },
   card: {
     backgroundColor: color.surface,
@@ -200,22 +250,26 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: color.border,
     padding: space.lg,
+    ...elevation,
   },
+  statIcon: { width: 30, height: 30, borderRadius: 10, backgroundColor: color.brandTint, alignItems: 'center', justifyContent: 'center' },
   button: {
     minHeight: touch,
-    paddingHorizontal: space.lg,
-    borderRadius: radius.md,
+    paddingHorizontal: space.xl,
+    borderRadius: 999,
     alignItems: 'center',
     justifyContent: 'center',
   },
+  buttonOff: { backgroundColor: color.canvas, borderWidth: 1, borderColor: color.border },
   input: {
     minHeight: touch,
     borderWidth: 1,
     borderColor: color.border,
-    borderRadius: radius.md,
-    paddingHorizontal: space.md,
+    borderRadius: 14,
+    paddingHorizontal: 14,
     backgroundColor: color.surface,
     color: color.ink,
+    fontFamily: type.body.fontFamily,
     fontSize: type.body.fontSize,
   },
   readOnly: { backgroundColor: color.canvas, color: color.muted },
