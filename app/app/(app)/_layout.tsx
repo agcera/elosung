@@ -5,14 +5,14 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useAuth } from '../../src/auth/AuthProvider';
 import { useI18n } from '../../src/i18n';
-import { MORE, NAV, navFor, phoneTabs, type RouteName } from '../../src/nav';
+import { MORE, NAV, navGroups, phoneTabs, type NavGroup, type RouteName } from '../../src/nav';
 import { QueryProvider } from '../../src/query';
 import { color, font, space, type } from '../../src/theme';
 import { Icon } from '../../src/ui/icons';
 import { Centered } from '../../src/ui/kit';
 import { useLayoutKind } from '../../src/ui/layout';
 import { Logo, LogoMark } from '../../src/ui/Logo';
-import { CountBadge, countLabel, useNavCounts } from '../../src/ui/NavCount';
+import { CountBadge, countLabel, groupCount, useNavCounts } from '../../src/ui/NavCount';
 
 const ALL_ROUTES: RouteName[] = [...NAV.map((n) => n.route), MORE.route];
 
@@ -45,8 +45,8 @@ function PhoneTabs() {
   const { tabs, more } = phoneTabs(role);
   const shown = more.length ? [...tabs, MORE] : tabs;
   const counts = useNavCounts();
-  const countFor = (route: RouteName) =>
-    route === 'more' ? more.reduce((sum, n) => sum + (counts[n.route] ?? 0), 0) : (counts[route] ?? 0);
+  const countFor = (group: NavGroup) =>
+    group.route === 'more' ? more.reduce((sum, g) => sum + groupCount(counts, g), 0) : groupCount(counts, group);
   const hidden = ALL_ROUTES.filter((r) => !shown.some((n) => n.route === r));
   return (
     <Tabs
@@ -65,7 +65,7 @@ function PhoneTabs() {
           options={{
             title: item.label(t),
             tabBarIcon: ({ color: c }) => <Icon name={item.icon} color={String(c)} />,
-            tabBarBadge: countFor(item.route) ? countLabel(countFor(item.route)) : undefined,
+            tabBarBadge: countFor(item) ? countLabel(countFor(item)) : undefined,
             tabBarBadgeStyle: { backgroundColor: color.danger, color: '#FFFFFF' },
           }}
         />
@@ -85,7 +85,7 @@ function SidebarShell({ compact }: { compact: boolean }) {
   const router = useRouter();
   const counts = useNavCounts();
   if (auth.status !== 'signedIn') return null;
-  const items = navFor(auth.user.role);
+  const items = navGroups(auth.user.role);
 
   return (
     <View style={{ flex: 1, flexDirection: 'row', backgroundColor: color.canvas }}>
@@ -107,7 +107,8 @@ function SidebarShell({ compact }: { compact: boolean }) {
         </View>
         <ScrollView accessibilityRole="menu" contentContainerStyle={{ gap: space.xs, paddingHorizontal: space.sm, paddingBottom: space.lg }}>
           {items.map((item) => {
-            const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
+            const active = item.items.some((n) => pathname === n.href || pathname.startsWith(`${n.href}/`));
+            const count = groupCount(counts, item);
             const tint = active ? color.brand : color.muted;
             return (
               <Pressable
@@ -133,9 +134,9 @@ function SidebarShell({ compact }: { compact: boolean }) {
                   {active && !compact ? <View style={{ position: 'absolute', left: 0, top: 10, bottom: 10, width: 3, borderRadius: 2, backgroundColor: color.brand }} /> : null}
                   <View>
                     <Icon name={item.icon} color={tint} />
-                    {compact && counts[item.route] ? (
+                    {compact && count ? (
                       <View style={{ position: 'absolute', top: -8, right: -14 }}>
-                        <CountBadge count={counts[item.route]} />
+                        <CountBadge count={count} />
                       </View>
                     ) : null}
                   </View>
@@ -149,7 +150,7 @@ function SidebarShell({ compact }: { compact: boolean }) {
                   >
                     {item.label(t)}
                   </Text>
-                  {!compact ? <CountBadge count={counts[item.route]} /> : null}
+                  {!compact ? <CountBadge count={count} /> : null}
                 </Pressable>
             );
           })}

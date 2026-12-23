@@ -48,9 +48,7 @@ export default function PurchaseScreen() {
       <Section>
         <Badge label={t.status[p.status]} tone={statusTone(p.status)} />
         <KV label={t.purchases.supplier} value={p.supplier_name} />
-        {p.supplier_invoice_no ? <KV label={t.purchases.invoiceNo} value={p.supplier_invoice_no} /> : null}
         <KV label={t.purchases.purchaseDate} value={date(p.purchase_date)} />
-        <KV label={t.purchases.arrivalDate} value={date(p.arrival_date)} />
         {p.posted_at ? <KV label={t.status.POSTED} value={dateTime(p.posted_at)} /> : null}
         <KV label={t.purchases.totalCost} value={money(p.total_cost)} strong />
         {p.notes ? <KV label={t.common.notes} value={p.notes} /> : null}
@@ -60,9 +58,13 @@ export default function PurchaseScreen() {
           <Row
             key={b.id}
             title={localName(lang, b)}
-            subtitle={`${t.purchases.batch} ${b.batch_no} · ${b.sku}`}
-            value={`${qty(b.qty_received)} × ${money(b.unit_cost)}`}
-            detail={`${t.purchases.landed}: ${money(b.landed_unit_cost)}`}
+            subtitle={
+              Number(b.extra_unit_cost) > 0
+                ? `${t.purchases.unitCost}: ${money(b.unit_cost)} + ${t.purchases.extraCost}: ${money(b.extra_unit_cost)}`
+                : `${t.purchases.unitCost}: ${money(b.unit_cost)}`
+            }
+            value={money(Number(b.qty_received) * Number(b.landed_unit_cost))}
+            detail={`${qty(b.qty_received)} × ${money(b.landed_unit_cost)}`}
           />
         ))}
       </Section>

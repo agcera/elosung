@@ -17,11 +17,12 @@ export const users: Record<'admin' | 'manager' | 'marketer', Me> = {
 export const alice = {
   id: 'c-alice', full_name: 'Alice Uwase', company_name: 'Uwase Builders', phone: '0788111222', tin: null,
   location: null, email: null, is_active: true, login_status: 'NONE', created_at: '2026-12-01T08:00:00Z',
+  debt: '9000',
 };
 
 export const socket = {
-  id: 'p-socket', category_id: 'cat-1', sku: 'SOCK-1', barcode: null, name_en: 'Socket', name_rw: 'Soketi',
-  description: null, brand: null, unit: 'pc', image_key: null, min_stock: '2', is_active: true,
+  id: 'p-socket', category_id: 'cat-1', name_en: 'Socket', name_rw: 'Soketi',
+  description: null, unit: 'pc', image_key: null, min_stock: '2', is_active: true,
   current_price: '3000', quantity: '10', low_stock: false,
 };
 
@@ -31,7 +32,7 @@ export const supplier = {
 };
 
 export const stores = [
-  { id: 'store-main', code: 'MAIN', name: 'Main', location: 'Kigali', phone: null, store_type: 'MAIN', is_active: true },
+  { id: 'store-main', code: 'MAIN', name: 'Main store', location: 'Kigali', phone: null, store_type: 'MAIN', is_active: true },
   { id: 'store-br', code: 'BR1', name: 'Musanze', location: 'Musanze', phone: null, store_type: 'BRANCH', is_active: true },
 ];
 

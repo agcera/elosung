@@ -40,7 +40,7 @@ function ProformaView({ proforma: p }: { proforma: Proforma }) {
   const cancel = useAction<object, Proforma>('POST', `/proformas/${p.id}/cancel`);
   const pdf = usePdf(`/proformas/${p.id}/pdf`, `${p.number}.pdf`);
   const open = p.status === 'PENDING' || p.status === 'PARTIALLY_CONVERTED';
-  const canCancel = p.status === 'PENDING' && (user.role === 'ADMIN' || (user.role === 'MARKETER' && user.id === p.marketer_id));
+  const canCancel = p.status === 'PENDING' && (user.role === 'ADMIN' || user.id === p.issued_by);
   const canSell = open && (user.role === 'ADMIN' || user.role === 'STORE_MANAGER');
 
   return (
@@ -51,7 +51,7 @@ function ProformaView({ proforma: p }: { proforma: Proforma }) {
         </Toolbar>
         <KV label={t.proformas.customer} value={p.company_name ? `${p.company_name} · ${p.customer_name}` : p.customer_name} />
         <KV label={t.customers.phone} value={p.customer_phone} />
-        <KV label={t.proformas.issuedBy} value={p.marketer_name} />
+        <KV label={t.proformas.issuedBy} value={p.issued_by_name} />
         <KV label={t.proformas.issued} value={date(p.issued_at)} />
         <KV label={t.proformas.validUntil} value={date(p.valid_until)} />
         {p.notes ? <KV label={t.common.notes} value={p.notes} /> : null}

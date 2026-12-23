@@ -9,6 +9,7 @@ use axum::{
 use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
+use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::{
@@ -296,12 +297,9 @@ async fn update_category(
 pub struct ProductDto {
     pub id: Uuid,
     pub category_id: Uuid,
-    pub sku: String,
-    pub barcode: Option<String>,
     pub name_en: String,
     pub name_rw: String,
     pub description: Option<String>,
-    pub brand: Option<String>,
     pub unit: String,
     pub image_key: Option<String>,
     pub min_stock: Decimal,
@@ -314,7 +312,7 @@ pub struct ProductDto {
 
 /// $1 = store filter (NULL = all active stores).
 const SELECT_PRODUCT: &str = "
-    SELECT p.id, p.category_id, p.sku, p.barcode, p.name_en, p.name_rw, p.description, p.brand, p.unit,
+    SELECT p.id, p.category_id, p.name_en, p.name_rw, p.description, p.unit,
            p.image_key, p.min_stock, p.is_active, cp.price AS current_price, q.quantity,
            q.quantity < p.min_stock AS low_stock
       FROM products p
@@ -362,9 +360,7 @@ async fn list_products(
     };
     let search = like(&f.q);
     let include_inactive = f.include_inactive.unwrap_or(false) && user.is_admin();
-    let filter = "WHERE ($2::text IS NULL OR lower(p.name_en) LIKE $2 OR lower(p.name_rw) LIKE $2
-                         OR lower(p.sku) LIKE $2 OR lower(coalesce(p.barcode, '')) LIKE $2
-                         OR lower(coalesce(p.brand, '')) LIKE $2)
+    let filter = "WHERE ($2::text IS NULL OR lower(p.name_en) LIKE $2 OR lower(p.name_rw) LIKE $2)
                     AND ($3::uuid IS NULL OR p.category_id = $3)
                     AND (p.is_active OR $4)
                     AND (NOT $5 OR q.quantity < p.min_stock)";
@@ -423,16 +419,13 @@ async fn load_product(state: &AppState, id: Uuid, store: Option<Uuid>) -> ApiRes
 #[derive(Deserialize)]
 pub struct ProductInput {
     pub category_id: Option<Uuid>,
-    pub sku: Option<String>,
-    pub barcode: Option<String>,
     pub name_en: Option<String>,
     pub name_rw: Option<String>,
     pub description: Option<String>,
-    pub brand: Option<String>,
     pub unit: Option<String>,
     pub min_stock: Option<Decimal>,
     pub is_active: Option<bool>,
-    /// Initial selling price; later changes go through /products/{id}/prices.
+    /// Initial selling price, required on create; later changes go through /products/{id}/prices.
     pub price: Option<Decimal>,
 }
 
@@ -467,7 +460,10 @@ async fn create_product(
     let category = req
         .category_id
         .ok_or_else(|| ApiError::validation("required", "category_id", "category is required"))?;
-    let price = req.price.map(check_price).transpose()?;
+    let price =
+        check_price(req.price.ok_or_else(|| {
+            ApiError::validation("required", "price", "selling price is required")
+        })?)?;
     let mut tx = db::begin(&state.db, &user.ctx).await?;
     let active: Option<bool> = sqlx::query_scalar("SELECT is_active FROM categories WHERE id = $1")
         .bind(category)
@@ -481,28 +477,23 @@ async fn create_product(
         ));
     }
     let id: Uuid = sqlx::query_scalar(
-        "INSERT INTO products (category_id, sku, barcode, name_en, name_rw, description, brand, unit, min_stock)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, coalesce($9, 0)) RETURNING id",
+        "INSERT INTO products (category_id, name_en, name_rw, description, unit, min_stock)
+         VALUES ($1, $2, $3, $4, $5, coalesce($6, 0)) RETURNING id",
     )
     .bind(category)
-    .bind(required(req.sku.as_deref().unwrap_or(""), "sku")?.to_uppercase())
-    .bind(optional(req.barcode))
     .bind(required(req.name_en.as_deref().unwrap_or(""), "name_en")?)
     .bind(required(req.name_rw.as_deref().unwrap_or(""), "name_rw")?)
     .bind(optional(req.description))
-    .bind(optional(req.brand))
     .bind(required(req.unit.as_deref().unwrap_or(""), "unit")?)
     .bind(check_min_stock(req.min_stock)?)
     .fetch_one(&mut *tx)
     .await?;
-    if let Some(p) = price {
-        sqlx::query("INSERT INTO product_prices (product_id, price, valid_from, set_by) VALUES ($1, $2, now(), $3)")
-            .bind(id)
-            .bind(p)
-            .bind(user.id)
-            .execute(&mut *tx)
-            .await?;
-    }
+    sqlx::query("INSERT INTO product_prices (product_id, price, valid_from, set_by) VALUES ($1, $2, now(), $3)")
+        .bind(id)
+        .bind(price)
+        .bind(user.id)
+        .execute(&mut *tx)
+        .await?;
     tx.commit().await?;
     Ok((
         StatusCode::CREATED,
@@ -524,11 +515,6 @@ async fn update_product(
             "change prices through the price history",
         ));
     }
-    let sku = req
-        .sku
-        .as_deref()
-        .map(|s| required(s, "sku").map(|s| s.to_uppercase()))
-        .transpose()?;
     let name_en = req
         .name_en
         .as_deref()
@@ -546,20 +532,16 @@ async fn update_product(
         .transpose()?;
     let mut tx = db::begin(&state.db, &user.ctx).await?;
     let updated = sqlx::query(
-        "UPDATE products SET category_id = coalesce($2, category_id), sku = coalesce($3, sku),
-                barcode = coalesce($4, barcode), name_en = coalesce($5, name_en), name_rw = coalesce($6, name_rw),
-                description = coalesce($7, description), brand = coalesce($8, brand), unit = coalesce($9, unit),
-                min_stock = coalesce($10, min_stock), is_active = coalesce($11, is_active)
+        "UPDATE products SET category_id = coalesce($2, category_id), name_en = coalesce($3, name_en),
+                name_rw = coalesce($4, name_rw), description = coalesce($5, description), unit = coalesce($6, unit),
+                min_stock = coalesce($7, min_stock), is_active = coalesce($8, is_active)
           WHERE id = $1",
     )
     .bind(id)
     .bind(req.category_id)
-    .bind(sku)
-    .bind(optional(req.barcode))
     .bind(name_en)
     .bind(name_rw)
     .bind(optional(req.description))
-    .bind(optional(req.brand))
     .bind(unit)
     .bind(check_min_stock(req.min_stock)?)
     .bind(req.is_active)
@@ -606,6 +588,54 @@ pub struct SetPrice {
 }
 
 /// Starts a new price period and closes the open one at the same instant.
+pub async fn open_price(
+    conn: &mut PgConnection,
+    product: Uuid,
+    price: Decimal,
+    from: DateTime<Utc>,
+    set_by: Uuid,
+) -> ApiResult<PriceDto> {
+    let price = check_price(price)?;
+    // Locks the product so concurrent price changes serialize.
+    let locked: Option<Uuid> =
+        sqlx::query_scalar("SELECT id FROM products WHERE id = $1 FOR UPDATE")
+            .bind(product)
+            .fetch_optional(&mut *conn)
+            .await?;
+    if locked.is_none() {
+        return Err(ApiError::NotFound);
+    }
+    let open: Option<(Uuid, DateTime<Utc>)> = sqlx::query_as(
+        "SELECT id, valid_from FROM product_prices WHERE product_id = $1 AND valid_to IS NULL",
+    )
+    .bind(product)
+    .fetch_optional(&mut *conn)
+    .await?;
+    if let Some((open_id, open_from)) = open {
+        if open_from >= from {
+            return Err(ApiError::conflict(
+                "price_overlap",
+                "a price already starts at or after this date",
+            ));
+        }
+        sqlx::query("UPDATE product_prices SET valid_to = $2 WHERE id = $1")
+            .bind(open_id)
+            .bind(from)
+            .execute(&mut *conn)
+            .await?;
+    }
+    Ok(sqlx::query_as(
+        "INSERT INTO product_prices (product_id, price, valid_from, set_by) VALUES ($1, $2, $3, $4)
+         RETURNING id, price, valid_from, valid_to, set_by",
+    )
+    .bind(product)
+    .bind(price)
+    .bind(from)
+    .bind(set_by)
+    .fetch_one(&mut *conn)
+    .await?)
+}
+
 async fn set_price(
     State(state): State<AppState>,
     user: AuthUser,
@@ -613,7 +643,6 @@ async fn set_price(
     Json(req): Json<SetPrice>,
 ) -> ApiResult<(StatusCode, Json<PriceDto>)> {
     user.require(&[Role::Admin])?;
-    let price = check_price(req.price)?;
     let mut tx = db::begin(&state.db, &user.ctx).await?;
     let now: DateTime<Utc> = sqlx::query_scalar("SELECT now()")
         .fetch_one(&mut *tx)
@@ -626,44 +655,7 @@ async fn set_price(
             "prices cannot be back-dated",
         ));
     }
-    // Locks the product so concurrent price changes serialize.
-    let locked: Option<Uuid> =
-        sqlx::query_scalar("SELECT id FROM products WHERE id = $1 FOR UPDATE")
-            .bind(id)
-            .fetch_optional(&mut *tx)
-            .await?;
-    if locked.is_none() {
-        return Err(ApiError::NotFound);
-    }
-    let open: Option<(Uuid, DateTime<Utc>)> = sqlx::query_as(
-        "SELECT id, valid_from FROM product_prices WHERE product_id = $1 AND valid_to IS NULL",
-    )
-    .bind(id)
-    .fetch_optional(&mut *tx)
-    .await?;
-    if let Some((open_id, open_from)) = open {
-        if open_from >= from {
-            return Err(ApiError::conflict(
-                "price_overlap",
-                "a price already starts at or after this date",
-            ));
-        }
-        sqlx::query("UPDATE product_prices SET valid_to = $2 WHERE id = $1")
-            .bind(open_id)
-            .bind(from)
-            .execute(&mut *tx)
-            .await?;
-    }
-    let dto = sqlx::query_as(
-        "INSERT INTO product_prices (product_id, price, valid_from, set_by) VALUES ($1, $2, $3, $4)
-         RETURNING id, price, valid_from, valid_to, set_by",
-    )
-    .bind(id)
-    .bind(price)
-    .bind(from)
-    .bind(user.id)
-    .fetch_one(&mut *tx)
-    .await?;
+    let dto = open_price(&mut tx, id, req.price, from, user.id).await?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, Json(dto)))
 }

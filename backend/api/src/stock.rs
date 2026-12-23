@@ -19,7 +19,7 @@ use crate::{
     db,
     error::{ApiError, ApiResult},
     idempotency::{self, Begin},
-    pagination::{Page, PageParams},
+    pagination::{Page, PageParams, like},
 };
 
 pub fn router() -> Router<AppState> {
@@ -55,8 +55,9 @@ async fn batch_label(
             "1 to 480 labels",
         ));
     }
-    let row: Option<(String, String, String, DateTime<Utc>)> = sqlx::query_as(
-        "SELECT b.batch_no, p.sku, p.name_en, b.created_at FROM batches b JOIN products p ON p.id = b.product_id
+    let row: Option<(String, String, DateTime<Utc>)> = sqlx::query_as(
+        "SELECT pu.number, p.name_en, b.created_at
+           FROM batches b JOIN products p ON p.id = b.product_id JOIN purchases pu ON pu.id = b.purchase_id
           WHERE b.id = $1
             AND ($2::uuid IS NULL OR EXISTS (SELECT 1 FROM store_stock ss WHERE ss.batch_id = b.id AND ss.store_id = $2 AND ss.quantity > 0))",
     )
@@ -64,10 +65,9 @@ async fn batch_label(
     .bind(store)
     .fetch_optional(&state.db)
     .await?;
-    let (batch_no, sku, product_name, received) = row.ok_or(ApiError::NotFound)?;
+    let (purchase_number, product_name, received) = row.ok_or(ApiError::NotFound)?;
     let bytes = crate::pdf::batch_labels(&[crate::pdf::LabelInput {
-        batch_no,
-        sku,
+        purchase_number,
         product_name,
         received,
         copies,
@@ -139,8 +139,11 @@ pub struct TransferSummary {
     pub number: String,
     pub from_store_id: Uuid,
     pub from_store_name: String,
+    /// Whether the source is the main store, which managers cannot look up themselves.
+    pub from_main: bool,
     pub to_store_id: Uuid,
     pub to_store_name: String,
+    pub to_main: bool,
     pub status: String,
     pub notes: Option<String>,
     pub created_by: Uuid,
@@ -153,11 +156,10 @@ pub struct TransferSummary {
 #[derive(Serialize, sqlx::FromRow)]
 pub struct TransferItemDto {
     pub batch_id: Uuid,
-    pub batch_no: String,
+    pub purchase_number: String,
     pub product_id: Uuid,
     pub product_name_en: String,
     pub product_name_rw: String,
-    pub sku: String,
     pub qty: Decimal,
 }
 
@@ -173,6 +175,7 @@ pub struct TransferDto {
 
 const SELECT_TRANSFER: &str = "
     SELECT t.id, t.number, t.from_store_id, fs.name AS from_store_name, t.to_store_id, ts.name AS to_store_name,
+           fs.store_type = 'MAIN' AS from_main, ts.store_type = 'MAIN' AS to_main,
            t.status::text AS status, t.notes, t.created_by, t.posted_at, t.reversed_at, t.reversal_reason,
            (SELECT coalesce(sum(qty), 0) FROM transfer_items WHERE transfer_id = t.id)::numeric(18,3) AS total_qty
       FROM transfers t JOIN stores fs ON fs.id = t.from_store_id JOIN stores ts ON ts.id = t.to_store_id";
@@ -199,7 +202,7 @@ async fn allocate(
                 let rows: Vec<(Uuid, Decimal)> = sqlx::query_as(
                     "SELECT ss.batch_id, ss.quantity FROM store_stock ss JOIN batches b ON b.id = ss.batch_id
                       WHERE ss.store_id = $1 AND b.product_id = $2 AND ss.quantity > 0
-                      ORDER BY b.created_at, b.batch_no FOR UPDATE OF ss",
+                      ORDER BY b.created_at, b.id FOR UPDATE OF ss",
                 )
                 .bind(from)
                 .bind(product)
@@ -398,10 +401,11 @@ async fn load_transfer(conn: &mut PgConnection, id: Uuid) -> ApiResult<TransferD
     .await?;
     let summary = summary.ok_or(ApiError::NotFound)?;
     let items = sqlx::query_as(
-        "SELECT i.batch_id, b.batch_no, b.product_id, p.name_en AS product_name_en, p.name_rw AS product_name_rw,
-                p.sku, i.qty
+        "SELECT i.batch_id, pu.number AS purchase_number, b.product_id, p.name_en AS product_name_en,
+                p.name_rw AS product_name_rw, i.qty
            FROM transfer_items i JOIN batches b ON b.id = i.batch_id JOIN products p ON p.id = b.product_id
-          WHERE i.transfer_id = $1 ORDER BY p.name_en, b.batch_no",
+           JOIN purchases pu ON pu.id = b.purchase_id
+          WHERE i.transfer_id = $1 ORDER BY p.name_en, b.created_at, b.id",
     )
     .bind(id)
     .fetch_all(&mut *conn)
@@ -425,7 +429,8 @@ async fn load_transfer(conn: &mut PgConnection, id: Uuid) -> ApiResult<TransferD
 
 #[derive(Deserialize)]
 pub struct TransferQuery {
-    pub store_id: Option<Uuid>,
+    /// Comma-separated; keeps transfers into or out of any of them.
+    pub store_ids: Option<String>,
     pub page: Option<i64>,
     pub per_page: Option<i64>,
 }
@@ -436,22 +441,36 @@ async fn list_transfers(
     user: AuthUser,
     Query(f): Query<TransferQuery>,
 ) -> ApiResult<Json<Page<TransferSummary>>> {
-    let store = user.store_filter(f.store_id)?;
+    let own = user.store_filter(None)?;
+    let stores = f
+        .store_ids
+        .as_deref()
+        .unwrap_or_default()
+        .split(',')
+        .filter(|s| !s.is_empty())
+        .map(Uuid::parse_str)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|_| {
+            ApiError::validation("store_not_found", "store_ids", "store does not exist")
+        })?;
     let pg = PageParams {
         page: f.page,
         per_page: f.per_page,
     };
-    let filter = "WHERE ($1::uuid IS NULL OR t.from_store_id = $1 OR t.to_store_id = $1)";
+    let filter = "WHERE ($1::uuid IS NULL OR $1 IN (t.from_store_id, t.to_store_id))
+                    AND (cardinality($2::uuid[]) = 0 OR t.from_store_id = ANY($2) OR t.to_store_id = ANY($2))";
     let total: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT count(*) FROM transfers t {filter}"
     )))
-    .bind(store)
+    .bind(own)
+    .bind(&stores)
     .fetch_one(&state.db)
     .await?;
     let items = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "{SELECT_TRANSFER} {filter} ORDER BY t.posted_at DESC LIMIT $2 OFFSET $3"
+        "{SELECT_TRANSFER} {filter} ORDER BY t.posted_at DESC LIMIT $3 OFFSET $4"
     )))
-    .bind(store)
+    .bind(own)
+    .bind(&stores)
     .bind(pg.per_page())
     .bind(pg.offset())
     .fetch_all(&state.db)
@@ -492,7 +511,7 @@ pub struct MovementDto {
     pub store_id: Uuid,
     pub store_name: String,
     pub batch_id: Uuid,
-    pub batch_no: String,
+    pub purchase_number: String,
     pub product_id: Uuid,
     pub product_name_en: String,
     pub product_name_rw: String,
@@ -509,7 +528,7 @@ pub struct MovementDto {
 }
 
 const SELECT_MOVEMENT: &str = "
-    SELECT m.id, m.store_id, st.name AS store_name, m.batch_id, b.batch_no, b.product_id,
+    SELECT m.id, m.store_id, st.name AS store_name, m.batch_id, pu.number AS purchase_number, b.product_id,
            p.name_en AS product_name_en, p.name_rw AS product_name_rw, m.movement_type::text AS movement_type,
            m.qty_change, m.balance_after, m.ref_type::text AS ref_type, m.ref_id,
            CASE m.ref_type
@@ -521,6 +540,7 @@ const SELECT_MOVEMENT: &str = "
       FROM stock_movements m
       JOIN stores st ON st.id = m.store_id
       JOIN batches b ON b.id = m.batch_id
+      JOIN purchases pu ON pu.id = b.purchase_id
       JOIN products p ON p.id = b.product_id
       JOIN users u ON u.id = m.actor_id";
 
@@ -577,6 +597,8 @@ pub struct StockQuery {
     pub store_id: Option<Uuid>,
     pub product_id: Option<Uuid>,
     pub batch_id: Option<Uuid>,
+    /// Product name, or purchase number in the by-purchase view.
+    pub q: Option<String>,
     pub in_stock_only: Option<bool>,
     pub page: Option<i64>,
     pub per_page: Option<i64>,
@@ -587,7 +609,6 @@ pub struct StoreProductStock {
     pub store_id: Uuid,
     pub store_name: String,
     pub product_id: Uuid,
-    pub sku: String,
     pub product_name_en: String,
     pub product_name_rw: String,
     pub unit: String,
@@ -607,27 +628,31 @@ async fn stock_by_product(
         page: f.page,
         per_page: f.per_page,
     };
+    let search = like(&f.q);
     let base = "
         FROM store_product_stock s
         JOIN stores st ON st.id = s.store_id
         JOIN products p ON p.id = s.product_id
        WHERE ($1::uuid IS NULL OR s.store_id = $1) AND ($2::uuid IS NULL OR s.product_id = $2)
-         AND (NOT $3 OR s.quantity > 0)";
+         AND (NOT $3 OR s.quantity > 0)
+         AND ($4::text IS NULL OR lower(p.name_en) LIKE $4 OR lower(p.name_rw) LIKE $4)";
     let in_stock = f.in_stock_only.unwrap_or(true);
     let total: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT count(*) {base}")))
         .bind(store)
         .bind(f.product_id)
         .bind(in_stock)
+        .bind(&search)
         .fetch_one(&state.db)
         .await?;
     let items = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT s.store_id, st.name AS store_name, s.product_id, p.sku, p.name_en AS product_name_en,
+        "SELECT s.store_id, st.name AS store_name, s.product_id, p.name_en AS product_name_en,
                 p.name_rw AS product_name_rw, p.unit, s.quantity, p.min_stock, s.quantity < p.min_stock AS low_stock
-         {base} ORDER BY st.name, lower(p.name_en) LIMIT $4 OFFSET $5"
+         {base} ORDER BY st.name, lower(p.name_en) LIMIT $5 OFFSET $6"
     )))
     .bind(store)
     .bind(f.product_id)
     .bind(in_stock)
+    .bind(&search)
     .bind(pg.per_page())
     .bind(pg.offset())
     .fetch_all(&state.db)
@@ -640,7 +665,7 @@ pub struct BatchStock {
     pub store_id: Uuid,
     pub store_name: String,
     pub batch_id: Uuid,
-    pub batch_no: String,
+    pub purchase_number: String,
     pub product_id: Uuid,
     pub product_name_en: String,
     pub product_name_rw: String,
@@ -660,29 +685,34 @@ async fn stock_by_batch(
         page: f.page,
         per_page: f.per_page,
     };
+    let search = like(&f.q);
     let base = "
         FROM store_stock ss
         JOIN stores st ON st.id = ss.store_id
         JOIN batches b ON b.id = ss.batch_id
+        JOIN purchases pu ON pu.id = b.purchase_id
         JOIN products p ON p.id = b.product_id
        WHERE ($1::uuid IS NULL OR ss.store_id = $1) AND ($2::uuid IS NULL OR b.product_id = $2)
-         AND (NOT $3 OR ss.quantity > 0)";
+         AND (NOT $3 OR ss.quantity > 0)
+         AND ($4::text IS NULL OR lower(p.name_en) LIKE $4 OR lower(p.name_rw) LIKE $4 OR lower(pu.number) LIKE $4)";
     let in_stock = f.in_stock_only.unwrap_or(true);
     let total: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT count(*) {base}")))
         .bind(store)
         .bind(f.product_id)
         .bind(in_stock)
+        .bind(&search)
         .fetch_one(&state.db)
         .await?;
     let items = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT ss.store_id, st.name AS store_name, ss.batch_id, b.batch_no, b.product_id,
+        "SELECT ss.store_id, st.name AS store_name, ss.batch_id, pu.number AS purchase_number, b.product_id,
                 p.name_en AS product_name_en, p.name_rw AS product_name_rw, ss.quantity,
-                b.created_at AS received_at, CASE WHEN $6 THEN b.landed_unit_cost END AS landed_unit_cost
-         {base} ORDER BY st.name, lower(p.name_en), b.created_at LIMIT $4 OFFSET $5"
+                b.created_at AS received_at, CASE WHEN $7 THEN b.landed_unit_cost END AS landed_unit_cost
+         {base} ORDER BY st.name, lower(p.name_en), b.created_at LIMIT $5 OFFSET $6"
     )))
     .bind(store)
     .bind(f.product_id)
     .bind(in_stock)
+    .bind(&search)
     .bind(pg.per_page())
     .bind(pg.offset())
     .bind(user.is_admin())

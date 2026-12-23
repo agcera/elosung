@@ -1,15 +1,15 @@
--- Proforma cancellation: only the issuing marketer or an admin, and only while no sale
+-- Proforma cancellation: only the person who issued it or an admin, and only while no sale
 -- (draft or posted) has drawn on any of its lines.
 CREATE OR REPLACE FUNCTION proformas_guard() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
-    PERFORM assert_role(NEW.marketer_id, ARRAY['MARKETER']::user_role[], 'proforma issuer');
+    PERFORM assert_role(NEW.issued_by, ARRAY['ADMIN', 'MARKETER', 'STORE_MANAGER']::user_role[], 'proforma issuer');
     IF TG_OP = 'UPDATE' THEN
         IF OLD.cancelled_at IS NOT NULL
            OR (to_jsonb(NEW) - 'cancelled_at' - 'cancelled_by') <> (to_jsonb(OLD) - 'cancelled_at' - 'cancelled_by') THEN
             RAISE EXCEPTION 'proformas can only be cancelled, once'
                 USING ERRCODE = 'integrity_constraint_violation', HINT = 'posted_immutable';
         END IF;
-        IF NEW.cancelled_by IS DISTINCT FROM NEW.marketer_id THEN
+        IF NEW.cancelled_by IS DISTINCT FROM NEW.issued_by THEN
             PERFORM assert_role(NEW.cancelled_by, ARRAY['ADMIN']::user_role[], 'proforma canceller');
         END IF;
         IF EXISTS (SELECT 1 FROM sale_items si

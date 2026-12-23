@@ -12,12 +12,11 @@
     text(size: 7pt, fill: muted, l.received),
   )
   #v(1mm)
-  #text(size: 9pt, weight: "bold", l.name) \
-  #text(size: 7.5pt, fill: muted, l.sku)
+  #text(size: 9pt, weight: "bold", l.name)
   #v(1fr)
   #image(bytes(l.barcode), format: "svg", width: 100%, height: 9mm, fit: "stretch")
   #v(0.6mm)
-  #align(center, text(font: "DejaVu Sans Mono", size: 7.5pt, l.batch_no))
+  #align(center, text(font: "DejaVu Sans Mono", size: 7.5pt, l.purchase_number))
 ]
 
 #grid(

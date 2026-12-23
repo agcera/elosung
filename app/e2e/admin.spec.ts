@@ -1,5 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 
+import { choose } from './support';
+
 const email = process.env.E2E_ADMIN_EMAIL;
 const password = process.env.E2E_ADMIN_PASSWORD;
 
@@ -27,19 +29,32 @@ test('admin sees the dashboard', async () => {
   await expect(page.getByText('Sales this month')).toBeVisible();
 });
 
-test('admin runs the store comparison report', async () => {
+test('admin runs the full business report per store and per day', async () => {
   await page.goto('/reports');
-  await page.getByRole('radio', { name: 'Store comparison' }).click();
+  if (test.info().project.name === 'phone') await choose(page, 'Report', 'Full business report');
+  else await page.getByRole('radio', { name: 'Full business report' }).click();
   await page.getByRole('button', { name: 'Show report' }).click();
   await expect(page.getByText('Net profit').first()).toBeVisible();
-  await expect(page.getByText('Owed now').first()).toBeVisible();
+  await expect(page.getByText('Debts now').first()).toBeVisible();
+  await choose(page, 'Group by', 'Day');
+  await page.getByRole('button', { name: 'Show report' }).click();
+  await expect(page.getByText('Debts now')).toHaveCount(0);
+});
+
+test('a product opens in a dialog and is edited on its own page', async () => {
+  await page.goto('/products');
+  await page.getByText('Socket', { exact: true }).first().click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByText('3,000').first()).toBeVisible();
+  await dialog.getByRole('button', { name: 'Edit' }).click();
+  await expect(page.getByLabel('Name (English)')).toHaveValue('Socket');
 });
 
 test('admin opens an audit entry', async () => {
   await page.goto('/audit');
   await expect(page.getByRole('heading', { name: 'Audit log' })).toBeVisible();
-  await page.getByRole('button', { name: /· (Added|Changed|Deleted)/ }).first().click();
-  await expect(page.getByText('By', { exact: true })).toBeVisible();
+  await page.getByText(/(^|· )(Added|Changed|Deleted)$/).first().click();
+  await expect(page.getByRole('dialog').getByText('By', { exact: true })).toBeVisible();
 });
 
 test('admin sees business settings and quote requests', async () => {

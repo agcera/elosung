@@ -54,7 +54,7 @@ export async function pick(page: Page, field: string, row: string | RegExp) {
 
 export async function choose(page: Page, field: string, option: string) {
   await page.getByRole('button', { name: field, exact: true }).click();
-  await page.getByRole('dialog').getByRole('button', { name: option }).click();
+  await page.getByRole('dialog').getByRole('button', { name: option, exact: true }).click();
 }
 
 /** Admin API session for arranging data the flow starts from. */

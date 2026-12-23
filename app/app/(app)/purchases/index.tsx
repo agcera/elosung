@@ -4,10 +4,11 @@ import { useState } from 'react';
 import { qs } from '../../../src/api/client';
 import { useList, useSearchTerm } from '../../../src/api/hooks';
 import type { PurchaseSummary } from '../../../src/api/types';
-import { date, moneyShort } from '../../../src/format';
+import { date, money, moneyShort } from '../../../src/format';
 import { useI18n } from '../../../src/i18n';
-import { Badge, ListBody, Pager, Row, statusTone } from '../../../src/ui/data';
-import { Button, Field, Screen } from '../../../src/ui/kit';
+import { Badge, FilterBar, Pager, Row, statusTone, TableList } from '../../../src/ui/data';
+import { GroupTabs } from '../../../src/ui/GroupTabs';
+import { Button, Screen } from '../../../src/ui/kit';
 
 export default function PurchasesScreen() {
   const { t } = useI18n();
@@ -16,28 +17,38 @@ export default function PurchasesScreen() {
   const search = useSearchTerm(q);
   const [page, setPage] = useState(1);
   const list = useList<PurchaseSummary>(`/purchases${qs({ q: search, page, per_page: 25 })}`);
+  const open = (p: PurchaseSummary) => router.push(`/purchases/${p.id}`);
+  const badge = (p: PurchaseSummary) => <Badge label={t.status[p.status]} tone={statusTone(p.status)} />;
   return (
     <Screen title={t.purchases.title} actions={<Button label={t.purchases.new} onPress={() => router.push('/purchases/new')} />}>
-      <Field
-        label={t.common.search}
-        value={q}
-        onChangeText={(v) => {
+      <GroupTabs route="purchases" />
+      <FilterBar
+        search={q}
+        onSearch={(v) => {
           setQ(v);
           setPage(1);
         }}
-        autoCorrect={false}
       />
-      <ListBody
+      <TableList
         query={list}
         items={list.data?.items}
-        render={(p) => (
+        keyOf={(p) => p.id}
+        onPress={open}
+        columns={[
+          { key: 'number', label: t.purchases.number, flex: 1.4, cell: (p) => p.number ?? '—' },
+          { key: 'supplier', label: t.purchases.supplier, flex: 2, cell: (p) => p.supplier_name },
+          { key: 'date', label: t.purchases.purchaseDate, cell: (p) => date(p.purchase_date) },
+          { key: 'total', label: t.purchases.totalCost, right: true, cell: (p) => money(p.total_cost) },
+          { key: 'status', label: t.common.status, cell: badge },
+        ]}
+        row={(p) => (
           <Row
             key={p.id}
-            title={`${p.number ?? '—'} · ${p.supplier_name}`}
-            subtitle={[date(p.arrival_date), p.supplier_invoice_no].filter(Boolean).join(' · ')}
+            title={p.supplier_name}
+            subtitle={`${p.number ?? '—'} · ${date(p.purchase_date)}`}
             value={moneyShort(p.total_cost)}
-            badge={<Badge label={t.status[p.status]} tone={statusTone(p.status)} />}
-            onPress={() => router.push(`/purchases/${p.id}`)}
+            badge={badge(p)}
+            onPress={() => open(p)}
           />
         )}
       />

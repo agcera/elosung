@@ -9,7 +9,7 @@ import { useI18n } from '../../../src/i18n';
 import { color } from '../../../src/theme';
 import { ErrorRetry, Toolbar } from '../../../src/ui/data';
 import { Screen } from '../../../src/ui/kit';
-import { InvoicePdfButton, SaleHeader, SaleLines, SaleTotals } from '../../../src/ui/SaleView';
+import { InvoicePdfButton, SaleDebt, SaleHeader, SaleLines, SaleTotals } from '../../../src/ui/SaleView';
 
 export default function InvoiceScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -24,6 +24,7 @@ export default function InvoiceScreen() {
           <SaleHeader sale={s} />
           <SaleLines sale={s} />
           <SaleTotals sale={s} />
+          <SaleDebt sale={s} />
           <Toolbar>
             <InvoicePdfButton sale={s} />
           </Toolbar>

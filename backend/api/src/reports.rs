@@ -33,7 +33,7 @@ pub fn router() -> Router<AppState> {
         .route("/reports/purchases", get(purchases))
         .route("/reports/proformas", get(proformas))
         .route("/reports/marketing", get(marketing))
-        .route("/reports/stores", get(stores))
+        .route("/reports/business", get(business))
         .route("/dashboard", get(dashboard))
         .route("/nav-counts", get(nav_counts))
 }
@@ -448,14 +448,13 @@ async fn sales(
     let (sql, mut cols) = match g {
         "product" => (
             format!(
-                "SELECT p.sku, p.name_en, count(DISTINCT s.id), sum(si.qty), sum(si.line_total + si.discount_amount),
+                "SELECT p.name_en, count(DISTINCT s.id), sum(si.qty), sum(si.line_total + si.discount_amount),
                         sum(si.discount_amount), sum(si.line_total)
                    FROM sale_items si JOIN products p ON p.id = si.product_id
                    JOIN LATERAL (SELECT s.* {base} AND s.id = si.sale_id) s ON true
                   GROUP BY p.id ORDER BY sum(si.line_total) DESC"
             ),
             vec![
-                col("sku", "SKU", "SKU", Kind::Text),
                 col("product", "Product", "Igicuruzwa", Kind::Text),
                 col("invoices", "Invoices", "Fagitire", Kind::Int),
                 col("qty", "Quantity", "Ingano", Kind::Qty),
@@ -514,13 +513,12 @@ async fn profit(
     let money = |k, en, rw| col(k, en, rw, Kind::Money);
     let (sql, cols) = match g {
         "product" => (
-            "SELECT p.sku, p.name_en, sum(bp.qty), sum(bp.revenue), sum(bp.cost), sum(bp.profit)
+            "SELECT p.name_en, sum(bp.qty), sum(bp.revenue), sum(bp.cost), sum(bp.profit)
                FROM batch_profit bp JOIN products p ON p.id = bp.product_id
               WHERE bp.day BETWEEN $1 AND $2 AND ($3::uuid IS NULL OR bp.store_id = $3)
               GROUP BY p.id ORDER BY sum(bp.profit) DESC"
                 .to_string(),
             vec![
-                col("sku", "SKU", "SKU", Kind::Text),
                 col("product", "Product", "Igicuruzwa", Kind::Text),
                 col("qty", "Quantity", "Ingano", Kind::Qty),
                 money("revenue", "Revenue", "Amafaranga yinjiye"),
@@ -574,7 +572,28 @@ async fn profit(
     respond(report, &p).await
 }
 
-/// Posted expenses by category.
+fn day_col() -> Col {
+    col("day", "Date", "Itariki", Kind::Text)
+}
+
+fn store_col() -> Col {
+    col("store", "Store", "Iduka", Kind::Text)
+}
+
+fn customer_col() -> Col {
+    col("customer", "Customer", "Umukiriya", Kind::Text)
+}
+
+/// Days read in date order; other groups put the largest amount (column `amount`) first.
+fn order(group: &str, amount: usize) -> String {
+    if group == "day" {
+        "1".into()
+    } else {
+        format!("{amount} DESC, 1")
+    }
+}
+
+/// Posted expenses.
 async fn expenses(
     State(state): State<AppState>,
     user: AuthUser,
@@ -583,20 +602,28 @@ async fn expenses(
     user.require(STAFF)?;
     let store = user.store_filter(p.store_id)?;
     let (from, to) = period(&p)?;
+    let g = group(&p, &["category", "day", "store"])?;
+    let (key, label) = match g {
+        "day" => ("to_char(e.expense_date, 'YYYY-MM-DD')", day_col()),
+        "store" => ("st.name", store_col()),
+        _ => (
+            "c.name_en",
+            col("category", "Category", "Icyiciro", Kind::Text),
+        ),
+    };
     let cols = vec![
-        col("category", "Category", "Icyiciro", Kind::Text),
+        label,
         col("count", "Entries", "Umubare", Kind::Int),
         col("amount", "Amount", "Amafaranga", Kind::Money),
     ];
-    let rows = run(
-        &state,
-        "SELECT c.name_en, count(*), sum(e.amount) FROM expenses e JOIN expense_categories c ON c.id = e.category_id
+    let sql = format!(
+        "SELECT {key}, count(*), sum(e.amount)
+           FROM expenses e JOIN expense_categories c ON c.id = e.category_id JOIN stores st ON st.id = e.store_id
           WHERE e.status = 'POSTED' AND e.expense_date BETWEEN $1 AND $2 AND ($3::uuid IS NULL OR e.store_id = $3)
-          GROUP BY c.id ORDER BY sum(e.amount) DESC",
-        &cols,
-        |a| a.date(from).date(to).uuid(store),
-    )
-    .await?;
+          GROUP BY 1 ORDER BY {}",
+        order(g, 3)
+    );
+    let rows = run(&state, &sql, &cols, |a| a.date(from).date(to).uuid(store)).await?;
     let report = Report {
         title_en: "Expenses report",
         title_rw: "Raporo y'amafaranga yakoreshejwe",
@@ -610,7 +637,7 @@ async fn expenses(
     respond(report, &p).await
 }
 
-/// Posted payments received, by method.
+/// Posted payments received.
 async fn payments(
     State(state): State<AppState>,
     user: AuthUser,
@@ -619,21 +646,36 @@ async fn payments(
     user.require(STAFF)?;
     let store = user.store_filter(p.store_id)?;
     let (from, to) = period(&p)?;
+    let g = group(&p, &["method", "day", "store", "customer"])?;
+    let (key, label) = match g {
+        "day" => (
+            "to_char((pa.paid_at AT TIME ZONE 'Africa/Kigali')::date, 'YYYY-MM-DD')",
+            day_col(),
+        ),
+        "store" => ("st.name", store_col()),
+        "customer" => (
+            "coalesce(c.company_name || ' — ', '') || c.full_name",
+            customer_col(),
+        ),
+        _ => (
+            "pa.method::text",
+            col("method", "Method", "Uburyo", Kind::Text),
+        ),
+    };
     let cols = vec![
-        col("method", "Method", "Uburyo", Kind::Text),
+        label,
         col("count", "Payments", "Ubwishyu", Kind::Int),
         col("amount", "Amount", "Amafaranga", Kind::Money),
     ];
-    let rows = run(
-        &state,
-        "SELECT method::text, count(*), sum(amount) FROM payments
-          WHERE status = 'POSTED' AND (paid_at AT TIME ZONE 'Africa/Kigali')::date BETWEEN $1 AND $2
-            AND ($3::uuid IS NULL OR store_id = $3)
-          GROUP BY method ORDER BY sum(amount) DESC",
-        &cols,
-        |a| a.date(from).date(to).uuid(store),
-    )
-    .await?;
+    let sql = format!(
+        "SELECT {key}, count(*), sum(pa.amount)
+           FROM payments pa JOIN stores st ON st.id = pa.store_id JOIN customers c ON c.id = pa.customer_id
+          WHERE pa.status = 'POSTED' AND (pa.paid_at AT TIME ZONE 'Africa/Kigali')::date BETWEEN $1 AND $2
+            AND ($3::uuid IS NULL OR pa.store_id = $3)
+          GROUP BY 1 ORDER BY {}",
+        order(g, 3)
+    );
+    let rows = run(&state, &sql, &cols, |a| a.date(from).date(to).uuid(store)).await?;
     let report = Report {
         title_en: "Payments report",
         title_rw: "Raporo y'ubwishyu",
@@ -647,7 +689,44 @@ async fn payments(
     respond(report, &p).await
 }
 
-/// Stock on hand per product; the cost value column is admin only.
+/// Quantities that entered and left per day and product. Transfers count only when one store is
+/// chosen, because across all stores nothing enters or leaves with them.
+async fn stock_by_day(state: &AppState, store: Option<Uuid>, p: &Params) -> ApiResult<Response> {
+    let (from, to) = period(p)?;
+    let cols = vec![
+        day_col(),
+        col("product", "Product", "Igicuruzwa", Kind::Text),
+        col("unit", "Unit", "Igipimo", Kind::Text),
+        col("qty_in", "In", "Ibyinjiye", Kind::Qty),
+        col("qty_out", "Out", "Ibyasohotse", Kind::Qty),
+    ];
+    let rows = run(
+        state,
+        "SELECT to_char((m.created_at AT TIME ZONE 'Africa/Kigali')::date, 'YYYY-MM-DD'), p.name_en, p.unit,
+                sum(m.qty_change) FILTER (WHERE m.qty_change > 0),
+                -sum(m.qty_change) FILTER (WHERE m.qty_change < 0)
+           FROM stock_movements m JOIN batches b ON b.id = m.batch_id JOIN products p ON p.id = b.product_id
+          WHERE (m.created_at AT TIME ZONE 'Africa/Kigali')::date BETWEEN $1 AND $2
+            AND (m.store_id = $3 OR ($3::uuid IS NULL AND m.ref_type::text <> 'TRANSFER'))
+          GROUP BY 1, p.id ORDER BY 1, lower(p.name_en)",
+        &cols,
+        |a| a.date(from).date(to).uuid(store),
+    )
+    .await?;
+    let report = Report {
+        title_en: "Daily stock movement",
+        title_rw: "Ibyinjiye n'ibyasohotse mu bubiko ku munsi",
+        cols,
+        rows,
+        filters: vec![
+            period_filter(from, to),
+            ("Store".into(), store_label(state, store).await?),
+        ],
+    };
+    respond(report, p).await
+}
+
+/// Stock on hand per product, or movement per day. The cost value column is admin only.
 async fn stock(
     State(state): State<AppState>,
     user: AuthUser,
@@ -655,8 +734,10 @@ async fn stock(
 ) -> ApiResult<Response> {
     user.require(STAFF)?;
     let store = user.store_filter(p.store_id)?;
+    if group(&p, &["product", "day"])? == "day" {
+        return stock_by_day(&state, store, &p).await;
+    }
     let mut cols = vec![
-        col("sku", "SKU", "SKU", Kind::Text),
         col("product", "Product", "Igicuruzwa", Kind::Text),
         col("unit", "Unit", "Igipimo", Kind::Text),
         col("quantity", "On hand", "Ibihari", Kind::Qty),
@@ -673,7 +754,7 @@ async fn stock(
     }
     let rows = run(
         &state,
-        "SELECT p.sku, p.name_en, p.unit, coalesce(sum(ss.quantity), 0),
+        "SELECT p.name_en, p.unit, coalesce(sum(ss.quantity), 0),
                 CASE WHEN p.min_stock > 0 THEN p.min_stock END,
                 CASE WHEN coalesce(sum(ss.quantity), 0) = 0 THEN 'OUT'
                      WHEN coalesce(sum(ss.quantity), 0) < p.min_stock THEN 'LOW' ELSE 'OK' END,
@@ -701,13 +782,64 @@ async fn stock(
     respond(report, &p).await
 }
 
-/// Customer debts by age of the open invoices. Every manager sees all stores.
+/// What is owed now, by payment date or by store.
+async fn debts_by(state: &AppState, g: &str, p: &Params) -> ApiResult<Response> {
+    let (key, label) = if g == "day" {
+        (
+            "to_char(o.due_date, 'YYYY-MM-DD')",
+            col("day", "Payment date", "Itariki yo kwishyura", Kind::Text),
+        )
+    } else {
+        ("st.name", store_col())
+    };
+    let cols = vec![
+        label,
+        col(
+            "open_invoices",
+            "Open invoices",
+            "Fagitire zitishyuwe",
+            Kind::Int,
+        ),
+        col("overdue", "Overdue", "Ibyarengeje itariki", Kind::Money),
+        col(
+            "total",
+            "Total due",
+            "Igiteranyo kigomba kwishyurwa",
+            Kind::Money,
+        ),
+    ];
+    let sql = format!(
+        "SELECT {key}, count(DISTINCT o.sale_id),
+                sum(o.outstanding) FILTER (WHERE o.due_date < (now() AT TIME ZONE 'Africa/Kigali')::date),
+                sum(o.outstanding)
+           FROM open_installments o JOIN sales s ON s.id = o.sale_id JOIN stores st ON st.id = s.store_id
+          WHERE o.outstanding > 0
+          GROUP BY 1 ORDER BY {}",
+        order(g, 4)
+    );
+    let rows = run(state, &sql, &cols, |a| a).await?;
+    let report = Report {
+        title_en: "Customer debts",
+        title_rw: "Imyenda y'abakiriya",
+        cols,
+        rows,
+        filters: vec![("Date".into(), kigali_today().format("%d/%m/%Y").to_string())],
+    };
+    respond(report, p).await
+}
+
+/// Customer debts, by default per customer with the age of the open invoices. Every manager sees
+/// all stores.
 async fn debts(
     State(state): State<AppState>,
     user: AuthUser,
     Query(p): Query<Params>,
 ) -> ApiResult<Response> {
     user.require(STAFF)?;
+    let g = group(&p, &["customer", "day", "store"])?;
+    if g != "customer" {
+        return debts_by(&state, g, &p).await;
+    }
     let m = |k, en, rw| col(k, en, rw, Kind::Money);
     let cols = vec![
         col("customer", "Customer", "Umukiriya", Kind::Text),
@@ -862,6 +994,7 @@ async fn nav_counts(
             let store = user.store_filter(None)?;
             out.insert("sales", draft_sale_count(db, store).await?);
             out.insert("stock", low_stock_count(db, store).await?);
+            out.insert("payments", crate::debts::due_count(db, store).await?);
             if user.is_admin() {
                 out.insert("discounts", pending_discount_count(db, None).await?);
             }
@@ -964,7 +1097,7 @@ async fn dashboard(State(state): State<AppState>, user: AuthUser) -> ApiResult<J
                         count(*) FILTER (WHERE ps.status IN ('PENDING', 'PARTIALLY_CONVERTED')),
                         count(*) FILTER (WHERE ps.status = 'CONVERTED' AND (p.issued_at AT TIME ZONE 'Africa/Kigali')::date >= $2)
                    FROM proformas p JOIN proforma_status ps ON ps.proforma_id = p.id
-                  WHERE p.marketer_id = $1",
+                  WHERE p.issued_by = $1",
             )
             .bind(user.id)
             .bind(month)
@@ -990,7 +1123,7 @@ async fn dashboard(State(state): State<AppState>, user: AuthUser) -> ApiResult<J
     Ok(Json(d))
 }
 
-/// Posted purchases by arrival date, with total landed cost. Admin only: it shows cost.
+/// Posted purchases by purchase date, with total landed cost. Admin only: it shows cost.
 async fn purchases(
     State(state): State<AppState>,
     user: AuthUser,
@@ -1005,7 +1138,7 @@ async fn purchases(
             col("product", "Product", "Igicuruzwa", Kind::Text),
         ),
         "day" => (
-            "to_char(pu.arrival_date, 'YYYY-MM-DD')",
+            "to_char(pu.purchase_date, 'YYYY-MM-DD')",
             col("day", "Date", "Itariki", Kind::Text),
         ),
         _ => (
@@ -1016,18 +1149,18 @@ async fn purchases(
     let cols = vec![
         label,
         col("purchases", "Purchases", "Ibyaguzwe", Kind::Int),
-        col("batches", "Batches", "Ibyiciro", Kind::Int),
+        col("lines", "Product lines", "Imirongo", Kind::Int),
         col("qty", "Quantity", "Ingano", Kind::Qty),
         col("cost", "Landed cost", "Igiciro cyose", Kind::Money),
     ];
     let sql = format!(
         "SELECT {key}, count(DISTINCT pu.id), count(b.id), sum(b.qty_received),
-                sum(round(b.qty_received * b.unit_cost + b.extra_cost, 2))
+                sum(round(b.qty_received * b.landed_unit_cost, 2))
            FROM purchases pu
            JOIN batches b ON b.purchase_id = pu.id
            JOIN suppliers su ON su.id = pu.supplier_id
            JOIN products pr ON pr.id = b.product_id
-          WHERE pu.status = 'POSTED' AND pu.arrival_date BETWEEN $1 AND $2
+          WHERE pu.status = 'POSTED' AND pu.purchase_date BETWEEN $1 AND $2
           GROUP BY 1 ORDER BY {}",
         if g == "day" { "1" } else { "5 DESC" }
     );
@@ -1050,8 +1183,13 @@ async fn proformas(
 ) -> ApiResult<Response> {
     user.require(&[Role::Admin])?;
     let (from, to) = period(&p)?;
-    let g = group(&p, &["marketer", "status", "customer"])?;
+    let g = group(&p, &["issuer", "day", "status", "customer"])?;
     let (key, join, label) = match g {
+        "day" => (
+            "to_char((pr.issued_at AT TIME ZONE 'Africa/Kigali')::date, 'YYYY-MM-DD')",
+            "",
+            day_col(),
+        ),
         "status" => (
             "initcap(replace(ps.status, '_', ' '))",
             "",
@@ -1064,8 +1202,8 @@ async fn proformas(
         ),
         _ => (
             "u.full_name",
-            "JOIN users u ON u.id = pr.marketer_id",
-            col("marketer", "Marketer", "Ushinzwe kwamamaza", Kind::Text),
+            "JOIN users u ON u.id = pr.issued_by",
+            col("issuer", "Issued by", "Yatanzwe na", Kind::Text),
         ),
     };
     let cols = vec![
@@ -1081,7 +1219,8 @@ async fn proformas(
              ON t.proforma_id = pr.id
            {join}
           WHERE (pr.issued_at AT TIME ZONE 'Africa/Kigali')::date BETWEEN $1 AND $2
-          GROUP BY 1 ORDER BY 3 DESC"
+          GROUP BY 1 ORDER BY {}",
+        order(g, 3)
     );
     let rows = run(&state, &sql, &cols, |a| a.date(from).date(to)).await?;
     let report = Report {
@@ -1094,8 +1233,8 @@ async fn proformas(
     respond(report, &p).await
 }
 
-/// Per marketer: proformas issued in the period and how many led to sales (by issue date),
-/// plus revenue from sale lines linked to their proformas, posted in the period (by sale date).
+/// Per person or day: proformas issued in the period and how many led to sales (by issue date),
+/// plus revenue from sale lines linked to proformas, posted in the period (by sale date).
 async fn marketing(
     State(state): State<AppState>,
     user: AuthUser,
@@ -1103,8 +1242,26 @@ async fn marketing(
 ) -> ApiResult<Response> {
     user.require(&[Role::Admin])?;
     let (from, to) = period(&p)?;
+    let g = group(&p, &["issuer", "day"])?;
+    let (issue_key, sale_key, name, join, label) = if g == "day" {
+        (
+            "to_char((pr.issued_at AT TIME ZONE 'Africa/Kigali')::date, 'YYYY-MM-DD')",
+            "to_char((s.posted_at AT TIME ZONE 'Africa/Kigali')::date, 'YYYY-MM-DD')",
+            "coalesce(q.k, r.k)",
+            "",
+            day_col(),
+        )
+    } else {
+        (
+            "pr.issued_by",
+            "pr.issued_by",
+            "u.full_name",
+            "JOIN users u ON u.id = coalesce(q.k, r.k)",
+            col("issuer", "Issued by", "Yatanzwe na", Kind::Text),
+        )
+    };
     let cols = vec![
-        col("marketer", "Marketer", "Ushinzwe kwamamaza", Kind::Text),
+        label,
         col("issued", "Proformas issued", "Proforma zatanzwe", Kind::Int),
         col("any_converted", "With a sale", "Zaguzwe", Kind::Int),
         col("fully_converted", "Fully sold", "Zaguzwe zose", Kind::Int),
@@ -1112,10 +1269,9 @@ async fn marketing(
         col("qty", "Quantity sold", "Ingano yagurishijwe", Kind::Qty),
         col("revenue", "Revenue", "Amafaranga yinjiye", Kind::Money),
     ];
-    let rows = run(
-        &state,
+    let sql = format!(
         "WITH q AS (
-             SELECT pr.marketer_id, count(*) AS issued,
+             SELECT {issue_key} AS k, count(*) AS issued,
                     count(*) FILTER (WHERE EXISTS (SELECT 1 FROM proforma_line_progress l
                                                     WHERE l.proforma_id = pr.id AND l.converted > 0)) AS any_conv,
                     count(*) FILTER (WHERE ps.status = 'CONVERTED') AS full_conv
@@ -1123,25 +1279,21 @@ async fn marketing(
               WHERE (pr.issued_at AT TIME ZONE 'Africa/Kigali')::date BETWEEN $1 AND $2
               GROUP BY 1),
          r AS (
-             SELECT pr.marketer_id, sum(si.qty) AS qty, sum(si.line_total) AS revenue
+             SELECT {sale_key} AS k, sum(si.qty) AS qty, sum(si.line_total) AS revenue
                FROM sale_items si
                JOIN sales s ON s.id = si.sale_id AND s.status = 'POSTED'
                JOIN proforma_items pi ON pi.id = si.proforma_item_id
                JOIN proformas pr ON pr.id = pi.proforma_id
               WHERE (s.posted_at AT TIME ZONE 'Africa/Kigali')::date BETWEEN $1 AND $2
               GROUP BY 1)
-         SELECT u.full_name, coalesce(q.issued, 0), coalesce(q.any_conv, 0), coalesce(q.full_conv, 0),
+         SELECT {name}, coalesce(q.issued, 0), coalesce(q.any_conv, 0), coalesce(q.full_conv, 0),
                 CASE WHEN q.issued > 0 THEN round(100.0 * q.any_conv / q.issued, 1) END,
                 r.qty, coalesce(r.revenue, 0)
-           FROM users u
-           LEFT JOIN q ON q.marketer_id = u.id
-           LEFT JOIN r ON r.marketer_id = u.id
-          WHERE q.marketer_id IS NOT NULL OR r.marketer_id IS NOT NULL
-          ORDER BY 7 DESC, 1",
-        &cols,
-        |a| a.date(from).date(to),
-    )
-    .await?;
+           FROM q FULL JOIN r ON r.k = q.k {join}
+          ORDER BY {}",
+        order(g, 7)
+    );
+    let rows = run(&state, &sql, &cols, |a| a.date(from).date(to)).await?;
     let report = Report {
         title_en: "Marketing performance",
         title_rw: "Umusaruro w'abashinzwe kwamamaza",
@@ -1158,55 +1310,91 @@ async fn marketing(
     respond(report, &p).await
 }
 
-/// Side-by-side figures for every active store. Admin only: it shows profit.
-async fn stores(
+/// Everything about the business in one table, per store or per day, with a total row. Debts and
+/// stock value are today's figures, so only the per-store view has them. Admin only.
+async fn business(
     State(state): State<AppState>,
     user: AuthUser,
     Query(p): Query<Params>,
 ) -> ApiResult<Response> {
     user.require(&[Role::Admin])?;
     let (from, to) = period(&p)?;
+    let store = p.store_id;
+    let by_day = group(&p, &["store", "day"])? == "day";
     let money = |k, en, rw| col(k, en, rw, Kind::Money);
-    let cols = vec![
-        col("store", "Store", "Iduka", Kind::Text),
+    let mut cols = vec![
+        if by_day { day_col() } else { store_col() },
         col("invoices", "Invoices", "Fagitire", Kind::Int),
         money("net_sales", "Net sales", "Igurisha nyaryo"),
+        money("cost", "Cost of goods", "Igiciro cy'ibicuruzwa"),
         money("gross_profit", "Gross profit", "Inyungu mbumbe"),
         money("expenses", "Expenses", "Amafaranga yakoreshejwe"),
         money("net_profit", "Net profit", "Inyungu nyayo"),
-        money("payments", "Payments received", "Ubwishyu bwakiriwe"),
-        money("owed", "Owed now", "Ideni ubu"),
+        money("cash", "Paid in cash", "Mu ntoki"),
+        money("bank", "Paid by bank", "Banki"),
+        money("mobile_money", "Paid by mobile money", "Mobile money"),
+        money("cheque", "Paid by cheque", "Sheki"),
+        money("purchases", "Purchases", "Ibyaguzwe"),
     ];
-    let rows = run(
-        &state,
-        "SELECT st.name,
-                (SELECT count(*) FROM sales s WHERE s.store_id = st.id AND s.status = 'POSTED'
-                    AND (s.posted_at AT TIME ZONE 'Africa/Kigali')::date BETWEEN $1 AND $2),
-                coalesce(np.revenue, 0), coalesce(np.gross_profit, 0),
-                coalesce(np.expenses, 0), coalesce(np.net_profit, 0),
-                coalesce(pay.amount, 0), coalesce(owed.balance, 0)
-           FROM stores st
-           LEFT JOIN (SELECT store_id, sum(revenue) AS revenue, sum(gross_profit) AS gross_profit,
-                             sum(expenses) AS expenses, sum(net_profit) AS net_profit
-                        FROM net_profit WHERE day BETWEEN $1 AND $2 GROUP BY 1) np ON np.store_id = st.id
-           LEFT JOIN (SELECT store_id, sum(amount) AS amount FROM payments
-                       WHERE status = 'POSTED'
-                         AND (paid_at AT TIME ZONE 'Africa/Kigali')::date BETWEEN $1 AND $2
-                       GROUP BY 1) pay ON pay.store_id = st.id
-           LEFT JOIN (SELECT store_id, sum(balance) AS balance FROM invoice_balances GROUP BY 1) owed
-             ON owed.store_id = st.id
-          WHERE st.is_active
-          ORDER BY 3 DESC, 1",
-        &cols,
-        |a| a.date(from).date(to),
-    )
-    .await?;
+    if !by_day {
+        cols.push(money("owed", "Debts now", "Imyenda ubu"));
+        cols.push(money(
+            "stock_value",
+            "Stock value now",
+            "Agaciro k'ububiko ubu",
+        ));
+    }
+    let facts = "WITH facts AS (
+             SELECT store_id, day, 0 AS invoices, revenue, cost, gross_profit, expenses, net_profit,
+                    0 AS cash, 0 AS bank, 0 AS momo, 0 AS cheque, 0 AS purchases
+               FROM net_profit
+             UNION ALL
+             SELECT store_id, (posted_at AT TIME ZONE 'Africa/Kigali')::date, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+               FROM sales WHERE status = 'POSTED'
+             UNION ALL
+             SELECT store_id, (paid_at AT TIME ZONE 'Africa/Kigali')::date, 0, 0, 0, 0, 0, 0,
+                    CASE WHEN method = 'CASH' THEN amount ELSE 0 END,
+                    CASE WHEN method = 'BANK' THEN amount ELSE 0 END,
+                    CASE WHEN method = 'MOBILE_MONEY' THEN amount ELSE 0 END,
+                    CASE WHEN method = 'CHEQUE' THEN amount ELSE 0 END, 0
+               FROM payments WHERE status = 'POSTED'
+             UNION ALL
+             SELECT pu.store_id, pu.purchase_date, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                    round(b.qty_received * b.landed_unit_cost, 2)
+               FROM purchases pu JOIN batches b ON b.purchase_id = pu.id WHERE pu.status = 'POSTED'
+         ), period AS (
+             SELECT * FROM facts WHERE day BETWEEN $1 AND $2 AND ($3::uuid IS NULL OR store_id = $3)
+         )";
+    let sums = "coalesce(sum(f.invoices), 0)::bigint, coalesce(sum(f.revenue), 0), coalesce(sum(f.cost), 0),
+                coalesce(sum(f.gross_profit), 0), coalesce(sum(f.expenses), 0), coalesce(sum(f.net_profit), 0),
+                coalesce(sum(f.cash), 0), coalesce(sum(f.bank), 0), coalesce(sum(f.momo), 0),
+                coalesce(sum(f.cheque), 0), coalesce(sum(f.purchases), 0)";
+    let sql = if by_day {
+        format!(
+            "{facts} SELECT to_char(f.day, 'YYYY-MM-DD'), {sums} FROM period f GROUP BY 1 ORDER BY 1"
+        )
+    } else {
+        format!(
+            "{facts}
+             SELECT st.name, {sums},
+                    (SELECT coalesce(sum(balance), 0) FROM invoice_balances ib WHERE ib.store_id = st.id),
+                    (SELECT coalesce(sum(round(ss.quantity * b.landed_unit_cost, 2)), 0)
+                       FROM store_stock ss JOIN batches b ON b.id = ss.batch_id WHERE ss.store_id = st.id)
+               FROM stores st LEFT JOIN period f ON f.store_id = st.id
+              WHERE $3::uuid IS NULL OR st.id = $3
+              GROUP BY st.id ORDER BY st.store_type, st.name"
+        )
+    };
+    let rows = run(&state, &sql, &cols, |a| a.date(from).date(to).uuid(store)).await?;
     let report = Report {
-        title_en: "Store comparison",
-        title_rw: "Igereranya ry'amaduka",
+        title_en: "Full business report",
+        title_rw: "Raporo yuzuye y'ubucuruzi",
         cols,
         rows,
-        filters: vec![period_filter(from, to)],
+        filters: vec![
+            period_filter(from, to),
+            ("Store".into(), store_label(&state, store).await?),
+        ],
     };
     respond(report, &p).await
 }

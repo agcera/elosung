@@ -5,6 +5,7 @@ import { useUser } from '../../src/auth/AuthProvider';
 import { dateTime, money, moneyShort, qty, qtyShort } from '../../src/format';
 import { fill, useI18n } from '../../src/i18n';
 import { color, space, type } from '../../src/theme';
+import { CodeSearch } from '../../src/ui/CodeSearch';
 import { Skeleton } from '../../src/ui/data';
 import type { IconName } from '../../src/ui/icons';
 import { Banner, Button, Card, Screen, Stat } from '../../src/ui/kit';
@@ -43,6 +44,7 @@ export default function DashboardScreen() {
       <Text style={[type.body, { color: color.muted, marginTop: -space.sm }]}>
         {user.full_name} · {t.roles[user.role]}
       </Text>
+      <CodeSearch />
       {!online && d ? <Banner tone="warning">{t.common.offline}</Banner> : null}
       {q.isPending ? (
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.md }} accessibilityLabel={t.common.loading} accessibilityRole="progressbar">

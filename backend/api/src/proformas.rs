@@ -1,4 +1,5 @@
-//! Proformas (quotes). Only marketers issue them; issuing never touches stock, debt or revenue.
+//! Proformas (quotes). Admins, managers and marketers issue them and see all of them; issuing never
+//! touches stock, debt or revenue.
 
 use std::collections::HashSet;
 
@@ -42,8 +43,8 @@ pub struct ProformaSummary {
     pub customer_id: Uuid,
     pub customer_name: String,
     pub company_name: Option<String>,
-    pub marketer_id: Uuid,
-    pub marketer_name: String,
+    pub issued_by: Uuid,
+    pub issued_by_name: String,
     pub language: String,
     pub issued_at: DateTime<Utc>,
     pub valid_until: DateTime<Utc>,
@@ -58,7 +59,6 @@ pub struct ProformaSummary {
 pub struct ProformaLine {
     pub id: Uuid,
     pub product_id: Uuid,
-    pub sku: String,
     pub product_name_en: String,
     pub product_name_rw: String,
     pub unit: String,
@@ -97,23 +97,16 @@ pub struct LinkedSale {
 }
 
 const SELECT_PROFORMA: &str = "
-    SELECT p.id, p.number, p.customer_id, c.full_name AS customer_name, c.company_name, p.marketer_id,
-           m.full_name AS marketer_name, p.language::text AS language, p.issued_at, p.valid_until, p.cancelled_at,
+    SELECT p.id, p.number, p.customer_id, c.full_name AS customer_name, c.company_name, p.issued_by,
+           m.full_name AS issued_by_name, p.language::text AS language, p.issued_at, p.valid_until, p.cancelled_at,
            p.notes, ps.status,
            (SELECT coalesce(sum(line_total), 0) FROM proforma_items WHERE proforma_id = p.id)::numeric(18,2) AS total
       FROM proformas p
       JOIN customers c ON c.id = p.customer_id
-      JOIN users m ON m.id = p.marketer_id
+      JOIN users m ON m.id = p.issued_by
       JOIN proforma_status ps ON ps.proforma_id = p.id";
 
-/// Marketers see their own proformas; admins and managers (to convert them into sales) see all.
-fn marketer_scope(user: &AuthUser) -> ApiResult<Option<Uuid>> {
-    match user.role {
-        Role::Marketer => Ok(Some(user.id)),
-        Role::Admin | Role::StoreManager => Ok(None),
-        Role::Customer => Err(ApiError::Forbidden),
-    }
-}
+const ISSUERS: &[Role] = &[Role::Admin, Role::StoreManager, Role::Marketer];
 
 pub async fn load(conn: &mut PgConnection, id: Uuid) -> ApiResult<ProformaDto> {
     let summary: Option<ProformaSummary> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
@@ -133,7 +126,7 @@ pub async fn load(conn: &mut PgConnection, id: Uuid) -> ApiResult<ProformaDto> {
         .fetch_one(&mut *conn)
         .await?;
     let lines = sqlx::query_as(
-        "SELECT pi.id, pi.product_id, pr.sku, pr.name_en AS product_name_en, pr.name_rw AS product_name_rw, pr.unit,
+        "SELECT pi.id, pi.product_id, pr.name_en AS product_name_en, pr.name_rw AS product_name_rw, pr.unit,
                 pi.qty, pi.unit_price, pi.line_total, pi.available_qty_at_issue,
                 greatest(pi.qty - pi.available_qty_at_issue, 0)::numeric(18,3) AS shortage_at_issue,
                 lp.converted::numeric(18,3) AS converted_qty,
@@ -158,13 +151,9 @@ pub async fn load(conn: &mut PgConnection, id: Uuid) -> ApiResult<ProformaDto> {
     })
 }
 
-async fn load_scoped(state: &AppState, user: &AuthUser, id: Uuid) -> ApiResult<ProformaDto> {
-    let scope = marketer_scope(user)?;
-    let dto = load(&mut *state.db.acquire().await?, id).await?;
-    if scope.is_some_and(|m| m != dto.summary.marketer_id) {
-        return Err(ApiError::NotFound);
-    }
-    Ok(dto)
+async fn load_for(state: &AppState, user: &AuthUser, id: Uuid) -> ApiResult<ProformaDto> {
+    user.require(ISSUERS)?;
+    load(&mut *state.db.acquire().await?, id).await
 }
 
 #[derive(Deserialize)]
@@ -172,7 +161,7 @@ pub struct ListQuery {
     /// Matches proforma number, customer name, company, phone or TIN.
     pub q: Option<String>,
     pub customer_id: Option<Uuid>,
-    pub marketer_id: Option<Uuid>,
+    pub issued_by: Option<Uuid>,
     pub status: Option<String>,
     pub page: Option<i64>,
     pub per_page: Option<i64>,
@@ -183,13 +172,13 @@ async fn list(
     user: AuthUser,
     Query(f): Query<ListQuery>,
 ) -> ApiResult<Json<Page<ProformaSummary>>> {
-    let marketer = marketer_scope(&user)?.or(f.marketer_id);
+    user.require(ISSUERS)?;
     let pg = PageParams {
         page: f.page,
         per_page: f.per_page,
     };
     let search = like(&f.q);
-    let filter = "WHERE ($1::uuid IS NULL OR p.marketer_id = $1)
+    let filter = "WHERE ($1::uuid IS NULL OR p.issued_by = $1)
                     AND ($2::uuid IS NULL OR p.customer_id = $2)
                     AND ($3::text IS NULL OR ps.status = $3)
                     AND ($4::text IS NULL OR lower(p.number) LIKE $4 OR lower(c.full_name) LIKE $4
@@ -199,7 +188,7 @@ async fn list(
         "SELECT count(*) FROM proformas p JOIN customers c ON c.id = p.customer_id
            JOIN proforma_status ps ON ps.proforma_id = p.id {filter}"
     )))
-    .bind(marketer)
+    .bind(f.issued_by)
     .bind(f.customer_id)
     .bind(&f.status)
     .bind(&search)
@@ -208,7 +197,7 @@ async fn list(
     let items = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "{SELECT_PROFORMA} {filter} ORDER BY p.issued_at DESC LIMIT $5 OFFSET $6"
     )))
-    .bind(marketer)
+    .bind(f.issued_by)
     .bind(f.customer_id)
     .bind(&f.status)
     .bind(&search)
@@ -224,7 +213,7 @@ async fn get_one(
     user: AuthUser,
     Path(id): Path<Uuid>,
 ) -> ApiResult<Json<ProformaDto>> {
-    let mut dto = load_scoped(&state, &user, id).await?;
+    let mut dto = load_for(&state, &user, id).await?;
     if user.role != Role::Marketer {
         // Managers see other stores' sales only once posted, as on the sales list.
         let own_store = if user.role == Role::StoreManager {
@@ -275,7 +264,7 @@ async fn create(
     user: AuthUser,
     Json(req): Json<CreateProforma>,
 ) -> ApiResult<(StatusCode, Json<ProformaDto>)> {
-    user.require(&[Role::Marketer])?;
+    user.require(ISSUERS)?;
     if req.items.is_empty() {
         return Err(ApiError::validation(
             "proforma_empty",
@@ -366,7 +355,7 @@ async fn create(
         .fetch_one(&mut *tx)
         .await?;
     let id: Uuid = sqlx::query_scalar(
-        "INSERT INTO proformas (number, customer_id, marketer_id, language, issued_at, valid_until, notes)
+        "INSERT INTO proformas (number, customer_id, issued_by, language, issued_at, valid_until, notes)
          VALUES (next_document_number('PRO'), $1, $2, $3::app_language, $4, $5, $6) RETURNING id",
     )
     .bind(customer)
@@ -482,22 +471,22 @@ async fn create(
     Ok((StatusCode::CREATED, Json(dto)))
 }
 
-/// Cancels an unconverted proforma. The issuing marketer or an admin may cancel.
+/// Cancels an unconverted proforma. The person who issued it or an admin may cancel.
 async fn cancel(
     State(state): State<AppState>,
     user: AuthUser,
     Path(id): Path<Uuid>,
 ) -> ApiResult<Json<ProformaDto>> {
-    user.require(&[Role::Marketer, Role::Admin])?;
+    user.require(ISSUERS)?;
     let mut tx = db::begin(&state.db, &user.ctx).await?;
     let row: Option<(Uuid, Option<DateTime<Utc>>)> =
-        sqlx::query_as("SELECT marketer_id, cancelled_at FROM proformas WHERE id = $1 FOR UPDATE")
+        sqlx::query_as("SELECT issued_by, cancelled_at FROM proformas WHERE id = $1 FOR UPDATE")
             .bind(id)
             .fetch_optional(&mut *tx)
             .await?;
-    let (marketer, cancelled) = row.ok_or(ApiError::NotFound)?;
-    if user.role == Role::Marketer && marketer != user.id {
-        return Err(ApiError::NotFound);
+    let (issuer, cancelled) = row.ok_or(ApiError::NotFound)?;
+    if !user.is_admin() && issuer != user.id {
+        return Err(ApiError::Forbidden);
     }
     if cancelled.is_some() {
         return Err(ApiError::conflict(
@@ -520,7 +509,7 @@ async fn download_pdf(
     user: AuthUser,
     Path(id): Path<Uuid>,
 ) -> ApiResult<impl IntoResponse> {
-    let dto = load_scoped(&state, &user, id).await?;
+    let dto = load_for(&state, &user, id).await?;
     let filename = format!("{}.pdf", dto.summary.number);
     let doc = archive::Doc::Proforma { proforma_id: id };
     let bytes = archive::fetch_or_store(&state, &user.ctx, doc, pdf::proforma(&dto)).await?;

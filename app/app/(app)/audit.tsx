@@ -7,13 +7,16 @@ import type { AuditEntry, Page } from '../../src/api/types';
 import { dateTime } from '../../src/format';
 import { useI18n } from '../../src/i18n';
 import { color, font, radius, space, type } from '../../src/theme';
-import { KV, ListBody, Pager, Row, Section, Segmented, Sheet } from '../../src/ui/data';
-import { DateRange, PickField, rangeOk, today } from '../../src/ui/form';
-import { Button, Screen } from '../../src/ui/kit';
+import { Badge, FilterBar, KV, Pager, Row, Sheet, TableList, type Tone } from '../../src/ui/data';
+import { dateRange, rangeOk, SelectField, today } from '../../src/ui/form';
+import { GroupTabs } from '../../src/ui/GroupTabs';
+import { Screen } from '../../src/ui/kit';
 import { changedFields } from '../../src/ui/audit';
 import { RoleGate } from '../../src/ui/SectionStack';
 
 type Action = '' | 'INSERT' | 'UPDATE' | 'DELETE';
+
+const tones: Record<Exclude<Action, ''>, Tone> = { INSERT: 'success', UPDATE: 'info', DELETE: 'danger' };
 
 const show = (v: unknown) => (v === undefined ? '' : v === null ? '—' : typeof v === 'string' ? v : JSON.stringify(v));
 
@@ -28,6 +31,7 @@ export default function AuditScreen() {
   const list = useApi<Page<AuditEntry>>(
     rangeOk(from, to) ? `/audit${qs({ from, to, table, action, page, per_page: 25 })}` : null,
   );
+  const tables = useApi<string[]>('/audit/tables');
   const change = <T,>(fn: (v: T) => void) => (v: T) => {
     fn(v);
     setPage(1);
@@ -37,31 +41,40 @@ export default function AuditScreen() {
   return (
     <RoleGate route="audit">
       <Screen title={t.audit.title}>
-        <Section>
-          <DateRange from={from} to={to} onFrom={change(setFrom)} onTo={change(setTo)} />
-          <PickField<string>
+        <GroupTabs route="audit" />
+        <FilterBar>
+          {dateRange(t, { from, to, onFrom: change(setFrom), onTo: change(setTo) })}
+          <SelectField
             label={t.audit.table}
-            display={table || t.common.all}
-            path={() => '/audit/tables'}
-            title={(n) => n}
-            onPick={change(setTable)}
+            value={table}
+            options={[{ value: '', label: t.common.all }, ...(tables.data ?? []).map((n) => ({ value: n, label: n }))]}
+            onChange={change(setTable)}
           />
-          {table ? <Button variant="ghost" label={t.common.all} onPress={() => change(setTable)('')} /> : null}
-          <Segmented<Action>
+          <SelectField<Action>
             label={t.audit.action}
             value={action}
             options={[{ value: '', label: t.common.all }, ...(['INSERT', 'UPDATE', 'DELETE'] as const).map((a) => ({ value: a, label: label(a) }))]}
             onChange={change(setAction)}
           />
-        </Section>
-        <ListBody
+        </FilterBar>
+        <TableList
           query={list}
           items={list.data?.items}
-          render={(e) => (
+          keyOf={(e) => e.id}
+          onPress={setOpen}
+          columns={[
+            { key: 'when', label: t.audit.when, flex: 1.2, cell: (e) => dateTime(e.occurred_at) },
+            { key: 'table', label: t.audit.table, flex: 1.2, cell: (e) => e.table_name },
+            { key: 'action', label: t.audit.action, flex: 0.8, cell: (e) => label(e.action) },
+            { key: 'who', label: t.audit.who, flex: 1.4, cell: (e) => e.actor_name ?? t.audit.system },
+            { key: 'record', label: t.audit.record, flex: 2, cell: (e) => e.row_id ?? '—' },
+          ]}
+          row={(e) => (
             <Row
               key={e.id}
-              title={`${e.table_name} · ${label(e.action)}`}
-              subtitle={[dateTime(e.occurred_at), e.actor_name ?? t.audit.system, e.row_id].filter(Boolean).join(' · ')}
+              title={e.table_name}
+              subtitle={`${e.actor_name ?? t.audit.system} · ${dateTime(e.occurred_at)}`}
+              badge={<Badge label={label(e.action)} tone={tones[e.action as Exclude<Action, ''>]} />}
               onPress={() => setOpen(e)}
             />
           )}

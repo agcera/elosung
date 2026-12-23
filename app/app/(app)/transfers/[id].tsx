@@ -4,7 +4,6 @@ import { ActivityIndicator } from 'react-native';
 
 import { useAction, useApi } from '../../../src/api/hooks';
 import { useUser } from '../../../src/auth/AuthProvider';
-import { Attachments, canSeeAttachments } from '../../../src/ui/Attachments';
 import type { Transfer } from '../../../src/api/types';
 import { dateTime, qty } from '../../../src/format';
 import { useI18n } from '../../../src/i18n';
@@ -12,6 +11,7 @@ import { color } from '../../../src/theme';
 import { Badge, ErrorRetry, KV, ReasonDialog, ReverseButton, Row, Section, statusTone, Toolbar } from '../../../src/ui/data';
 import { localName } from '../../../src/ui/form';
 import { Screen } from '../../../src/ui/kit';
+import { StoreValue } from '../../../src/ui/StoreName';
 
 export default function TransferScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -33,8 +33,8 @@ export default function TransferScreen() {
     <Screen title={x.number} back="/transfers">
       <Section>
         <Badge label={t.status[x.status]} tone={statusTone(x.status)} />
-        <KV label={t.transfers.from} value={x.from_store_name} />
-        <KV label={t.transfers.to} value={x.to_store_name} />
+        <KV label={t.transfers.from} value={<StoreValue name={x.from_store_name} main={x.from_main} />} />
+        <KV label={t.transfers.to} value={<StoreValue name={x.to_store_name} main={x.to_main} />} />
         <KV label={t.common.date} value={dateTime(x.posted_at)} />
         <KV label={t.common.qty} value={qty(x.total_qty)} strong />
         {x.notes ? <KV label={t.common.notes} value={x.notes} /> : null}
@@ -43,10 +43,9 @@ export default function TransferScreen() {
       </Section>
       <Section title={t.transfers.items}>
         {x.items.map((i) => (
-          <Row key={i.batch_id} title={localName(lang, i)} subtitle={`${i.sku} · ${i.batch_no}`} value={qty(i.qty)} />
+          <Row key={i.batch_id} title={localName(lang, i)} subtitle={i.purchase_number} value={qty(i.qty)} />
         ))}
       </Section>
-      {canSeeAttachments(user, [x.from_store_id, x.to_store_id]) ? <Attachments owner="transfers" id={x.id} /> : null}
       {admin && x.status === 'POSTED' ? (
         <Toolbar>
           <ReverseButton label={t.transfers.reverse} blocked={x.reversal_block ? t.transfers.reverseBlocked : null} onPress={() => setReversing(true)} />

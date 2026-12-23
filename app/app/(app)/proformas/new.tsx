@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
-import { ActivityIndicator } from 'react-native';
+import { ActivityIndicator, Text, View } from 'react-native';
 
 import { api, qs } from '../../../src/api/client';
 import { useAction } from '../../../src/api/hooks';
@@ -9,10 +9,10 @@ import type { Customer, Page, Product, Proforma, QuoteRequest } from '../../../s
 import { money, qty } from '../../../src/format';
 import { fill, useI18n, type Language } from '../../../src/i18n';
 import { blankCustomer, customerBody, CustomerFieldsView, customerValid, type CustomerFields } from '../../../src/ui/CustomerForm';
-import { color } from '../../../src/theme';
-import { ActionError, ErrorRetry, KV, Row, Section, Segmented } from '../../../src/ui/data';
-import { dec, isDecimal, localName, NumField, PickField, productSearch } from '../../../src/ui/form';
-import { Banner, Button, Field, Screen } from '../../../src/ui/kit';
+import { color, type } from '../../../src/theme';
+import { ActionError, ErrorRetry, KV, LineBox, Section, Segmented } from '../../../src/ui/data';
+import { dec, isDecimal, localName, NumField, PickField, productSearch, SelectField } from '../../../src/ui/form';
+import { Banner, Button, Field, FieldRow, Screen } from '../../../src/ui/kit';
 
 type Line = { product: Product; qty: string };
 
@@ -118,31 +118,33 @@ function ProformaForm({ initial }: { initial?: Initial }) {
       </Section>
       <Section title={t.proformas.items}>
         {lines.map((l, i) => (
-          <Section key={l.product.id}>
-            <Row
-              title={localName(lang, l.product)}
-              subtitle={[
-                l.product.current_price ? `${money(l.product.current_price)} / ${l.product.unit}` : t.proformas.noPrice,
-                fill(t.proformas.available, { qty: `${qty(l.product.quantity)} ${l.product.unit}` }),
-              ].join('\n')}
-              value={qtyOk(l.qty) && l.product.current_price ? money(String(Number(dec(l.qty)) * Number(l.product.current_price))) : undefined}
-            />
-            <NumField
-              label={`${t.common.qty} (${l.product.unit})`}
-              value={l.qty}
-              onChange={(v) => setQty(i, v)}
-              error={tried && !qtyOk(l.qty) ? t.common.invalidNumber : null}
-              hint={qtyOk(l.qty) && Number(dec(l.qty)) > Number(l.product.quantity) ? fill(t.proformas.shortage, { qty: qty(String(Number(dec(l.qty)) - Number(l.product.quantity))) }) : undefined}
-            />
-            <Button variant="secondary" label={t.common.remove} onPress={() => setLines((ls) => ls.filter((_, j) => j !== i))} />
-          </Section>
+          <LineBox key={l.product.id} title={localName(lang, l.product)} onRemove={() => setLines((ls) => ls.filter((_, j) => j !== i))}>
+            <FieldRow min={160}>
+              <NumField
+                label={`${t.common.qty} (${l.product.unit})`}
+                value={l.qty}
+                onChange={(v) => setQty(i, v)}
+                error={tried && !qtyOk(l.qty) ? t.common.invalidNumber : null}
+                hint={qtyOk(l.qty) && Number(dec(l.qty)) > Number(l.product.quantity) ? fill(t.proformas.shortage, { qty: qty(String(Number(dec(l.qty)) - Number(l.product.quantity))) }) : undefined}
+              />
+              <View style={{ gap: 2 }}>
+                <Text style={[type.small, { color: color.muted }]}>
+                  {l.product.current_price ? `${money(l.product.current_price)} / ${l.product.unit}` : t.proformas.noPrice}
+                </Text>
+                <Text style={[type.small, { color: color.muted }]}>{fill(t.proformas.available, { qty: `${qty(l.product.quantity)} ${l.product.unit}` })}</Text>
+                {qtyOk(l.qty) && l.product.current_price ? (
+                  <Text style={[type.label, { color: color.ink }]}>{money(String(Number(dec(l.qty)) * Number(l.product.current_price)))}</Text>
+                ) : null}
+              </View>
+            </FieldRow>
+          </LineBox>
         ))}
         <PickField<Product>
           label={t.proformas.addProduct}
           display={null}
           path={(q) => productSearch(q)}
           title={(p) => localName(lang, p)}
-          subtitle={(p) => [p.sku, p.current_price ? money(p.current_price) : t.proformas.noPrice, `${qty(p.quantity)} ${p.unit}`].join(' · ')}
+          subtitle={(p) => [p.current_price ? money(p.current_price) : t.proformas.noPrice, `${qty(p.quantity)} ${p.unit}`].join(' · ')}
           exclude={(p) => lines.some((l) => l.product.id === p.id)}
           onPick={(p) => {
             if (!p.current_price || lines.some((l) => l.product.id === p.id)) return;
@@ -153,22 +155,24 @@ function ProformaForm({ initial }: { initial?: Initial }) {
         {lines.length ? <KV label={t.common.total} value={money(String(total))} strong /> : null}
       </Section>
       <Section>
-        <Segmented
-          label={t.proformas.language}
-          value={language}
-          options={[
-            { value: 'en', label: 'English' },
-            { value: 'rw', label: 'Kinyarwanda' },
-          ]}
-          onChange={setLanguage}
-        />
-        <NumField
-          label={fill(t.common.optional, { label: t.proformas.validDays })}
-          hint={t.proformas.validDaysHint}
-          value={days}
-          onChange={setDays}
-          error={tried && !daysOk ? t.common.invalidNumber : null}
-        />
+        <FieldRow min={200}>
+          <SelectField<Language>
+            label={t.proformas.language}
+            value={language}
+            options={[
+              { value: 'en', label: 'English' },
+              { value: 'rw', label: 'Kinyarwanda' },
+            ]}
+            onChange={setLanguage}
+          />
+          <NumField
+            label={fill(t.common.optional, { label: t.proformas.validDays })}
+            hint={t.proformas.validDaysHint}
+            value={days}
+            onChange={setDays}
+            error={tried && !daysOk ? t.common.invalidNumber : null}
+          />
+        </FieldRow>
         <Field label={fill(t.common.optional, { label: t.common.notes })} value={notes} onChangeText={setNotes} multiline />
         <ActionError error={create.error} />
         <Button label={t.proformas.issue} busy={create.isPending} onPress={submit} />

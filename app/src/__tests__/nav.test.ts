@@ -1,5 +1,5 @@
 /// <reference types="jest" />
-import { navFor, phoneTabs } from '../nav';
+import { navFor, navGroups, phoneTabs } from '../nav';
 
 const routes = (items: { route: string }[]) => items.map((i) => i.route);
 
@@ -12,15 +12,22 @@ describe('navigation by role', () => {
   });
 
   it('gives marketers and customers only their screens', () => {
-    expect(routes(navFor('MARKETER'))).toEqual(['dashboard', 'proformas', 'customers', 'products', 'quote-requests', 'settings']);
+    expect(routes(navFor('MARKETER'))).toEqual(['dashboard', 'proformas', 'quote-requests', 'customers', 'products', 'settings']);
     expect(routes(navFor('CUSTOMER'))).toEqual(['dashboard', 'invoices', 'settings']);
+  });
+
+  it('groups the sidebar without losing a screen', () => {
+    expect(routes(navGroups('ADMIN'))).toEqual(['dashboard', 'sales', 'payments', 'customers', 'products', 'stock', 'purchases', 'expenses', 'reports', 'settings']);
+    for (const role of ['ADMIN', 'STORE_MANAGER', 'MARKETER', 'CUSTOMER'] as const) {
+      expect(routes(navGroups(role).flatMap((g) => g.items)).sort()).toEqual(routes(navFor(role)).sort());
+    }
+    expect(routes(navGroups('MARKETER').find((g) => g.route === 'proformas')!.items)).toEqual(['proformas', 'quote-requests']);
   });
 
   it('puts the rest behind More on phones', () => {
     const admin = phoneTabs('ADMIN');
     expect(routes(admin.tabs)).toEqual(['dashboard', 'sales', 'customers', 'stock']);
-    expect(routes(admin.more)).toContain('audit');
-    expect(routes(admin.more)).toContain('quote-requests');
+    expect(routes(admin.more)).toEqual(['payments', 'products', 'purchases', 'expenses', 'reports', 'settings']);
     expect(phoneTabs('MARKETER').more).toEqual([]);
   });
 });

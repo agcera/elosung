@@ -43,6 +43,16 @@ BEGIN
         USING ERRCODE = 'integrity_constraint_violation', HINT = 'store_scope';
 END $$;
 
+-- The main store only receives purchases and distributes stock.
+CREATE FUNCTION assert_trading_store(p_store uuid, p_what text) RETURNS void
+LANGUAGE plpgsql STABLE AS $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM stores WHERE id = p_store AND store_type = 'MAIN') THEN
+        RAISE EXCEPTION '% cannot be recorded in the main store', p_what
+            USING ERRCODE = 'integrity_constraint_violation', HINT = 'main_store_no_trade';
+    END IF;
+END $$;
+
 CREATE FUNCTION next_document_number(p_prefix text) RETURNS text LANGUAGE plpgsql AS $$
 DECLARE
     y int := extract(year FROM (now() AT TIME ZONE 'Africa/Kigali'))::int;
@@ -120,6 +130,27 @@ BEGIN
 END $$;
 CREATE TRIGGER product_prices_guard BEFORE INSERT OR UPDATE ON product_prices
     FOR EACH ROW EXECUTE FUNCTION product_prices_guard();
+
+-- At commit, every product must have an open selling price.
+CREATE FUNCTION products_have_price() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+    pid uuid;
+BEGIN
+    IF TG_TABLE_NAME = 'products' THEN
+        pid := NEW.id;
+    ELSE
+        pid := NEW.product_id;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM product_prices WHERE product_id = pid AND valid_to IS NULL) THEN
+        RAISE EXCEPTION 'product % needs a selling price', pid
+            USING ERRCODE = 'integrity_constraint_violation', HINT = 'price_required';
+    END IF;
+    RETURN NULL;
+END $$;
+CREATE CONSTRAINT TRIGGER products_have_price AFTER INSERT ON products
+    DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION products_have_price();
+CREATE CONSTRAINT TRIGGER product_prices_keep_open AFTER UPDATE ON product_prices
+    DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION products_have_price();
 
 -- Customers link only to CUSTOMER logins.
 CREATE FUNCTION customers_guard() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -281,7 +312,7 @@ CREATE TRIGGER transfers_guard BEFORE INSERT OR UPDATE ON transfers
 
 CREATE FUNCTION proformas_guard() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
-    PERFORM assert_role(NEW.marketer_id, ARRAY['MARKETER']::user_role[], 'proforma issuer');
+    PERFORM assert_role(NEW.issued_by, ARRAY['ADMIN', 'MARKETER', 'STORE_MANAGER']::user_role[], 'proforma issuer');
     IF TG_OP = 'UPDATE' THEN
         IF OLD.cancelled_at IS NOT NULL
            OR (to_jsonb(NEW) - 'cancelled_at' - 'cancelled_by') <> (to_jsonb(OLD) - 'cancelled_at' - 'cancelled_by') THEN
@@ -320,6 +351,7 @@ DECLARE
     approved  numeric(5,2);
 BEGIN
     PERFORM assert_store_operator(NEW.sold_by, NEW.store_id, 'seller');
+    PERFORM assert_trading_store(NEW.store_id, 'sales');
 
     IF TG_OP = 'UPDATE' AND OLD.status = 'REVERSED' THEN
         RAISE EXCEPTION 'reversed sales are immutable'
@@ -546,6 +578,7 @@ CREATE FUNCTION payments_guard() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
     IF TG_OP = 'INSERT' THEN
         PERFORM assert_store_operator(NEW.recorded_by, NEW.store_id, 'payment recorder');
+        PERFORM assert_trading_store(NEW.store_id, 'payments');
         IF NEW.status <> 'POSTED' THEN
             RAISE EXCEPTION 'payments are created posted'
                 USING ERRCODE = 'integrity_constraint_violation', HINT = 'payment_state';
@@ -641,6 +674,7 @@ CREATE FUNCTION expenses_guard() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
     IF TG_OP = 'INSERT' THEN
         PERFORM assert_store_operator(NEW.recorded_by, NEW.store_id, 'expense recorder');
+        PERFORM assert_trading_store(NEW.store_id, 'expenses');
         IF NEW.status <> 'POSTED' THEN
             RAISE EXCEPTION 'expenses are created posted'
                 USING ERRCODE = 'integrity_constraint_violation', HINT = 'expense_state';

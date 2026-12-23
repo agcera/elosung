@@ -5,11 +5,12 @@ import { qs } from '../../../src/api/client';
 import { useList, useSearchTerm } from '../../../src/api/hooks';
 import type { SaleStatus, SaleSummary } from '../../../src/api/types';
 import { useUser } from '../../../src/auth/AuthProvider';
-import { dateTime, moneyShort } from '../../../src/format';
+import { dateTime, money, moneyShort } from '../../../src/format';
 import { useI18n } from '../../../src/i18n';
-import { Badge, ListBody, Pager, Row, Segmented, statusTone, Toolbar } from '../../../src/ui/data';
-import { StoreSelect } from '../../../src/ui/form';
-import { Button, Field, Screen } from '../../../src/ui/kit';
+import { Badge, CellText, FilterBar, Pager, Row, statusTone, TableList, Toolbar } from '../../../src/ui/data';
+import { SelectField, StoreSelect } from '../../../src/ui/form';
+import { GroupTabs } from '../../../src/ui/GroupTabs';
+import { Button, Screen } from '../../../src/ui/kit';
 
 export default function SalesScreen() {
   const { t } = useI18n();
@@ -25,39 +26,68 @@ export default function SalesScreen() {
     fn(v);
     setPage(1);
   };
+  const open = (s: SaleSummary) => router.push(`/sales/${s.id}`);
+  const owed = (s: SaleSummary) => Number(s.balance ?? 0) > 0;
+  const badges = (s: SaleSummary) => (
+    <Toolbar>
+      {s.status === 'POSTED' && s.payment_state ? (
+        <Badge label={t.status[s.payment_state as 'PAID'] ?? s.payment_state} tone={statusTone(s.payment_state)} />
+      ) : (
+        <Badge label={t.status[s.status]} tone={statusTone(s.status)} />
+      )}
+    </Toolbar>
+  );
   return (
     <Screen title={t.sales.title} actions={<Button label={t.sales.new} onPress={() => router.push('/sales/new')} />}>
-      <Field label={t.common.search} value={q} onChangeText={change(setQ)} autoCorrect={false} />
-      <Segmented
-        value={status}
-        options={[
-          { value: '', label: t.sales.filters.all },
-          { value: 'DRAFT', label: t.sales.filters.DRAFT },
-          { value: 'POSTED', label: t.sales.filters.POSTED },
-          { value: 'REVERSED', label: t.sales.filters.REVERSED },
-        ]}
-        onChange={change(setStatus)}
-      />
-      {user.role === 'ADMIN' ? <StoreSelect allowAll value={store} onChange={change(setStore)} /> : null}
-      <ListBody
+      <GroupTabs route="sales" />
+      <FilterBar search={q} onSearch={change(setQ)} active={Number(!!status) + Number(!!store)}>
+        <SelectField<SaleStatus | ''>
+          label={t.common.status}
+          value={status}
+          options={[
+            { value: '', label: t.sales.filters.all },
+            { value: 'DRAFT', label: t.sales.filters.DRAFT },
+            { value: 'POSTED', label: t.sales.filters.POSTED },
+            { value: 'REVERSED', label: t.sales.filters.REVERSED },
+          ]}
+          onChange={change(setStatus)}
+        />
+        {user.role === 'ADMIN' ? <StoreSelect allowAll branchesOnly value={store} onChange={change(setStore)} /> : null}
+      </FilterBar>
+      <TableList
         query={list}
         items={list.data?.items}
-        render={(s) => (
+        keyOf={(s) => s.id}
+        onPress={open}
+        empty={q || status || store ? t.common.noMatch : t.common.empty}
+        columns={[
+          { key: 'number', label: t.sales.number, flex: 1.6, cell: (s) => s.number ?? '—' },
+          { key: 'customer', label: t.sales.customer, flex: 1.6, cell: (s) => s.company_name || s.customer_name },
+          { key: 'date', label: t.common.date, flex: 1.2, cell: (s) => dateTime(s.posted_at ?? s.created_at) },
+          { key: 'store', label: t.common.store, cell: (s) => s.store_name },
+          { key: 'seller', label: t.sales.seller, flex: 1.1, cell: (s) => s.sold_by_name },
+          { key: 'total', label: t.common.total, right: true, cell: (s) => money(s.total) },
+          {
+            key: 'balance',
+            label: t.sales.balance,
+            right: true,
+            cell: (s) => (
+              <CellText right tone={owed(s) ? 'danger' : undefined}>
+                {s.balance === null ? '—' : money(s.balance)}
+              </CellText>
+            ),
+          },
+          { key: 'status', label: t.common.status, cell: badges },
+        ]}
+        row={(s) => (
           <Row
             key={s.id}
-            title={`${s.number ?? t.status.DRAFT} · ${s.company_name || s.customer_name}`}
-            subtitle={[dateTime(s.posted_at ?? s.created_at), s.store_name, s.sold_by_name].join(' · ')}
+            title={s.company_name || s.customer_name}
+            subtitle={[s.number ?? t.status.DRAFT, dateTime(s.posted_at ?? s.created_at), s.store_name, s.sold_by_name].join(' · ')}
             value={moneyShort(s.total)}
-            detail={s.balance && Number(s.balance) > 0 ? `${t.sales.balance} ${moneyShort(s.balance)}` : null}
-            badge={
-              <Toolbar>
-                <Badge label={t.status[s.status]} tone={statusTone(s.status)} />
-                {s.status === 'POSTED' && s.payment_state ? (
-                  <Badge label={t.status[s.payment_state as 'PAID'] ?? s.payment_state} tone={statusTone(s.payment_state)} />
-                ) : null}
-              </Toolbar>
-            }
-            onPress={() => router.push(`/sales/${s.id}`)}
+            detail={owed(s) ? `${t.sales.balance} ${moneyShort(s.balance)}` : null}
+            badge={badges(s)}
+            onPress={() => open(s)}
           />
         )}
       />

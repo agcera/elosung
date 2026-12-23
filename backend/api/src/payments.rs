@@ -1,4 +1,4 @@
-//! Customer payments, allocated to posted invoices, plus customer debt views.
+//! Customer payments, allocated to posted invoices, plus customer statements.
 
 use axum::{
     Json, Router,
@@ -17,6 +17,7 @@ use crate::{
     AppState,
     auth::{AuthUser, Role},
     db,
+    debts::{self, InstallmentInput},
     error::{ApiError, ApiResult},
     idempotency::{self, Begin},
     pagination::{Page, PageParams, like},
@@ -28,7 +29,6 @@ pub fn router() -> Router<AppState> {
         .route("/payments/{id}", get(get_one))
         .route("/payments/{id}/reverse", post(reverse))
         .route("/customers/{id}/statement", get(statement))
-        .route("/debts", get(debts))
         .route("/me/statement", get(my_statement))
 }
 
@@ -124,22 +124,128 @@ pub struct PaymentInput {
     pub customer_id: Uuid,
     /// Required for admins; managers record at their own store.
     pub store_id: Option<Uuid>,
-    pub amount: Decimal,
-    pub method: String,
-    pub external_ref: Option<String>,
+    /// One part per method used; each part is recorded as its own payment.
+    pub parts: Vec<PaymentPart>,
     /// Defaults to now; cannot be in the future.
     pub paid_at: Option<DateTime<Utc>>,
     pub notes: Option<String>,
     /// Omit to settle the customer's oldest open invoices first.
     pub allocations: Option<Vec<AllocationInput>>,
+    /// When the customer will pay what they still owe; required unless nothing remains.
+    #[serde(default)]
+    pub installments: Vec<InstallmentInput>,
 }
+
+#[derive(Deserialize, Serialize)]
+pub struct PaymentPart {
+    pub method: String,
+    pub amount: Decimal,
+    pub external_ref: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct PaymentResult {
+    pub payments: Vec<PaymentDto>,
+    /// What the customer still owes on all invoices.
+    pub remaining: Decimal,
+}
+
+const MAX_PARTS: usize = 10;
 
 fn money_ok(v: Decimal) -> bool {
     v > Decimal::ZERO && v.scale() <= 2
 }
 
-/// Records a payment and allocates all of it to the customer's posted invoices.
-/// A payment cannot exceed what the customer owes. Send an `Idempotency-Key` header.
+/// Checks the parts and returns their total.
+pub fn check_parts(parts: &[PaymentPart]) -> ApiResult<Decimal> {
+    if parts.len() > MAX_PARTS {
+        return Err(ApiError::validation(
+            "too_many_parts",
+            "parts",
+            "at most 10 payment methods at once",
+        ));
+    }
+    for p in parts {
+        if !money_ok(p.amount) {
+            return Err(ApiError::validation(
+                "invalid_amount",
+                "amount",
+                "a positive amount with at most 2 decimals",
+            ));
+        }
+        if !METHODS.contains(&p.method.as_str()) {
+            return Err(ApiError::validation(
+                "invalid_method",
+                "method",
+                "CASH, BANK, MOBILE_MONEY or CHEQUE",
+            ));
+        }
+    }
+    Ok(parts.iter().map(|p| p.amount).sum())
+}
+
+/// Who paid, where and when; shared by every part of one payment.
+pub struct Receipt<'a> {
+    pub customer: Uuid,
+    pub store: Uuid,
+    pub paid_at: DateTime<Utc>,
+    pub notes: Option<&'a str>,
+    pub recorded_by: Uuid,
+}
+
+/// Records one payment per part and fills the `plan` (invoice, amount) in order.
+/// The parts and the plan must have the same total.
+pub async fn record(
+    conn: &mut PgConnection,
+    receipt: &Receipt<'_>,
+    parts: &[PaymentPart],
+    plan: &[(Uuid, Decimal)],
+) -> ApiResult<Vec<Uuid>> {
+    let mut plan = plan.iter().copied();
+    let mut current = plan.next();
+    let mut ids = Vec::new();
+    for part in parts {
+        let id: Uuid = sqlx::query_scalar(
+            "INSERT INTO payments (number, customer_id, store_id, amount, method, external_ref, paid_at, notes, recorded_by)
+             VALUES (next_document_number('PAY'), $1, $2, $3, $4::payment_method, $5, $6, $7, $8) RETURNING id",
+        )
+        .bind(receipt.customer)
+        .bind(receipt.store)
+        .bind(part.amount)
+        .bind(&part.method)
+        .bind(part.external_ref.as_deref().map(str::trim).filter(|s| !s.is_empty()))
+        .bind(receipt.paid_at)
+        .bind(receipt.notes.map(str::trim).filter(|s| !s.is_empty()))
+        .bind(receipt.recorded_by)
+        .fetch_one(&mut *conn)
+        .await?;
+        let mut left = part.amount;
+        while let Some((sale, open)) = current
+            && left > Decimal::ZERO
+        {
+            let take = left.min(open);
+            sqlx::query(
+                "INSERT INTO payment_allocations (payment_id, sale_id, amount) VALUES ($1, $2, $3)",
+            )
+            .bind(id)
+            .bind(sale)
+            .bind(take)
+            .execute(&mut *conn)
+            .await?;
+            left -= take;
+            current = if take == open {
+                plan.next()
+            } else {
+                Some((sale, open - take))
+            };
+        }
+        ids.push(id);
+    }
+    Ok(ids)
+}
+
+/// Records a payment, allocates all of it to the customer's posted invoices and dates whatever
+/// the customer still owes. A payment cannot exceed the debt. Send an `Idempotency-Key` header.
 async fn create(
     State(state): State<AppState>,
     user: AuthUser,
@@ -164,20 +270,14 @@ async fn create(
             own
         }
     };
-    if !money_ok(req.amount) {
+    if req.parts.is_empty() {
         return Err(ApiError::validation(
-            "invalid_amount",
-            "amount",
-            "a positive amount with at most 2 decimals",
+            "required",
+            "parts",
+            "add at least one payment method",
         ));
     }
-    if !METHODS.contains(&req.method.as_str()) {
-        return Err(ApiError::validation(
-            "invalid_method",
-            "method",
-            "CASH, BANK, MOBILE_MONEY or CHEQUE",
-        ));
-    }
+    let amount = check_parts(&req.parts)?;
     let paid_at = req.paid_at.unwrap_or_else(Utc::now);
     if paid_at > Utc::now() + chrono::Duration::minutes(5) {
         return Err(ApiError::validation(
@@ -206,7 +306,7 @@ async fn create(
     .fetch_all(&mut *tx)
     .await?;
     let owed: Decimal = open.iter().map(|(_, b)| *b).sum();
-    if req.amount > owed {
+    if amount > owed {
         return Err(ApiError::conflict(
             "overpayment",
             format!("the customer owes {owed}; record at most that amount"),
@@ -233,7 +333,7 @@ async fn create(
                 }
                 total += a.amount;
             }
-            if total != req.amount {
+            if total != amount {
                 return Err(ApiError::validation(
                     "allocation_sum",
                     "allocations",
@@ -243,7 +343,7 @@ async fn create(
             list.iter().map(|a| (a.sale_id, a.amount)).collect()
         }
         None => {
-            let mut left = req.amount;
+            let mut left = amount;
             let mut out = Vec::new();
             for (sale, balance) in &open {
                 if left.is_zero() {
@@ -257,32 +357,31 @@ async fn create(
         }
     };
 
-    let id: Uuid = sqlx::query_scalar(
-        "INSERT INTO payments (number, customer_id, store_id, amount, method, external_ref, paid_at, notes, recorded_by)
-         VALUES (next_document_number('PAY'), $1, $2, $3, $4::payment_method, $5, $6, $7, $8) RETURNING id",
-    )
-    .bind(req.customer_id)
-    .bind(store)
-    .bind(req.amount)
-    .bind(&req.method)
-    .bind(req.external_ref.as_deref().map(str::trim).filter(|s| !s.is_empty()))
-    .bind(paid_at)
-    .bind(req.notes.as_deref().map(str::trim).filter(|s| !s.is_empty()))
-    .bind(user.id)
-    .fetch_one(&mut *tx)
-    .await?;
-    for (sale, amount) in plan {
-        sqlx::query(
-            "INSERT INTO payment_allocations (payment_id, sale_id, amount) VALUES ($1, $2, $3)",
-        )
-        .bind(id)
-        .bind(sale)
-        .bind(amount)
-        .execute(&mut *tx)
-        .await?;
+    let receipt = Receipt {
+        customer: req.customer_id,
+        store,
+        paid_at,
+        notes: req.notes.as_deref(),
+        recorded_by: user.id,
+    };
+    let ids = record(&mut tx, &receipt, &req.parts, &plan).await?;
+    let still_open: Vec<(Uuid, Decimal)> = open
+        .iter()
+        .map(|(sale, balance)| {
+            let paid: Decimal = plan.iter().filter(|(s, _)| s == sale).map(|p| p.1).sum();
+            (*sale, *balance - paid)
+        })
+        .collect();
+    debts::schedule(&mut tx, user.id, &still_open, &req.installments).await?;
+    let mut payments = Vec::new();
+    for id in ids {
+        payments.push(load(&mut tx, id).await?);
     }
-    let dto = load(&mut tx, id).await?;
-    let body = serde_json::to_value(&dto).map_err(anyhow::Error::from)?;
+    let result = PaymentResult {
+        payments,
+        remaining: owed - amount,
+    };
+    let body = serde_json::to_value(&result).map_err(anyhow::Error::from)?;
     if let Some(k) = &key {
         idempotency::finish(&mut tx, user.id, k, StatusCode::CREATED, &body).await?;
     }
@@ -338,6 +437,7 @@ async fn reverse(
         .bind(id)
         .execute(&mut *tx)
         .await?;
+    debts::due_now_if_undated(&mut tx, id, user.id).await?;
     let dto = load(&mut tx, id).await?;
     tx.commit().await?;
     Ok(Json(dto))
@@ -425,7 +525,7 @@ async fn list(
     Ok(Json(pg.wrap(items, total)))
 }
 
-// Debts and statements -----------------------------------------------------------
+// Statements -------------------------------------------------------------------
 
 #[derive(Serialize, sqlx::FromRow)]
 pub struct OpenInvoice {
@@ -438,6 +538,8 @@ pub struct OpenInvoice {
     pub balance: Decimal,
     pub payment_state: String,
     pub age_days: i32,
+    /// The earliest date with something still unpaid.
+    pub next_due: Option<NaiveDate>,
 }
 
 #[derive(Serialize)]
@@ -457,9 +559,10 @@ async fn load_statement(conn: &mut PgConnection, customer: Uuid) -> ApiResult<St
         return Err(ApiError::NotFound);
     }
     let invoices: Vec<OpenInvoice> = sqlx::query_as(
-        "SELECT sale_id, number, store_id, posted_at, total, paid, balance, payment_state,
-                ((now() AT TIME ZONE 'Africa/Kigali')::date - (posted_at AT TIME ZONE 'Africa/Kigali')::date)::int AS age_days
-           FROM invoice_balances WHERE customer_id = $1 ORDER BY posted_at DESC",
+        "SELECT ib.sale_id, ib.number, ib.store_id, ib.posted_at, ib.total, ib.paid, ib.balance, ib.payment_state,
+                ((now() AT TIME ZONE 'Africa/Kigali')::date - (ib.posted_at AT TIME ZONE 'Africa/Kigali')::date)::int AS age_days,
+                (SELECT min(o.due_date) FROM open_installments o WHERE o.sale_id = ib.sale_id AND o.outstanding > 0) AS next_due
+           FROM invoice_balances ib WHERE ib.customer_id = $1 ORDER BY ib.posted_at DESC",
     )
     .bind(customer)
     .fetch_all(&mut *conn)
@@ -489,55 +592,4 @@ async fn my_statement(State(state): State<AppState>, user: AuthUser) -> ApiResul
     let mut conn = state.db.acquire().await?;
     let id = own_customer(&mut conn, &user).await?;
     Ok(Json(load_statement(&mut conn, id).await?))
-}
-
-#[derive(Serialize, sqlx::FromRow)]
-pub struct DebtRow {
-    pub customer_id: Uuid,
-    pub full_name: String,
-    pub company_name: Option<String>,
-    pub phone: String,
-    pub debt: Decimal,
-    pub open_invoices: i64,
-    pub oldest_open: Option<DateTime<Utc>>,
-}
-
-#[derive(Deserialize)]
-pub struct DebtQuery {
-    pub q: Option<String>,
-    pub page: Option<i64>,
-    pub per_page: Option<i64>,
-}
-
-/// Customers who owe money, largest debt first.
-async fn debts(
-    State(state): State<AppState>,
-    user: AuthUser,
-    Query(f): Query<DebtQuery>,
-) -> ApiResult<Json<Page<DebtRow>>> {
-    user.require(RECORDERS)?;
-    let pg = PageParams {
-        page: f.page,
-        per_page: f.per_page,
-    };
-    let search = like(&f.q);
-    let from = "FROM customer_debts d JOIN customers c ON c.id = d.customer_id
-                WHERE d.debt > 0 AND ($1::text IS NULL OR lower(c.full_name) LIKE $1
-                      OR lower(coalesce(c.company_name, '')) LIKE $1 OR c.phone LIKE $1)";
-    let total: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT count(*) {from}")))
-        .bind(&search)
-        .fetch_one(&state.db)
-        .await?;
-    let items = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "SELECT d.customer_id, c.full_name, c.company_name, c.phone, d.debt, d.open_invoices,
-                (SELECT min(posted_at) FROM invoice_balances ib WHERE ib.customer_id = d.customer_id AND ib.balance > 0)
-                    AS oldest_open
-           {from} ORDER BY d.debt DESC, c.full_name LIMIT $2 OFFSET $3"
-    )))
-    .bind(&search)
-    .bind(pg.per_page())
-    .bind(pg.offset())
-    .fetch_all(&state.db)
-    .await?;
-    Ok(Json(pg.wrap(items, total)))
 }

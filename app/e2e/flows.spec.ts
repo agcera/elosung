@@ -18,6 +18,9 @@ const product = `Flow socket ${run}`;
 const branch = `Branch ${run}`;
 const customer = `Flow Customer ${run}`;
 
+/** A YYYY-MM-DD date in Kigali, counted from today. */
+const inDays = (n: number) => new Date(Date.now() + 2 * 3600_000 + n * 86_400_000).toISOString().slice(0, 10);
+
 let admin: Page;
 let manager: Page;
 
@@ -25,7 +28,7 @@ test.beforeAll(async ({ browser, request }, info) => {
   const api = await adminApi(request);
   const br = await api.post('/stores', { code: `B${run}`, name: branch, location: 'Musanze' });
   const cat = await api.post('/categories', { name_en: `Flow ${run}`, name_rw: `Flow ${run}` });
-  await api.post('/products', { category_id: cat.id, sku: `FLOW-${run}`, name_en: product, name_rw: product, unit: 'pc', price: '3000' });
+  await api.post('/products', { category_id: cat.id, name_en: product, name_rw: product, unit: 'pc', price: '3000' });
   await api.post('/suppliers', { company_name: `Flow Supplier ${run}`, contact_person: 'Sam', phone: '0788000000' });
   await api.post('/users', { full_name: `Flow Manager ${run}`, role: 'STORE_MANAGER', email: people.manager, store_id: br.id });
   await api.post('/users', { full_name: `Flow Marketer ${run}`, role: 'MARKETER', email: people.marketer });
@@ -44,7 +47,8 @@ test('admin receives a purchase into the main store and transfers part of it to 
   await pick(admin, 'Supplier', `Flow Supplier ${run}`);
   await pick(admin, 'Add product', product);
   await admin.getByLabel('Quantity (pc)').fill('20');
-  await admin.getByLabel('Unit cost').fill('2000');
+  await admin.getByLabel('Unit cost', { exact: true }).fill('2000');
+  await expect(admin.getByText('1,000 (33.3%)')).toBeVisible();
   await admin.getByRole('button', { name: 'Save' }).click();
   await expect(admin.getByRole('heading', { name: /^PUR-/ })).toBeVisible();
 
@@ -57,7 +61,7 @@ test('admin receives a purchase into the main store and transfers part of it to 
   expect((await download).suggestedFilename()).toBe('supplier bill.pdf');
 
   await admin.goto('/transfers/new');
-  await choose(admin, 'From store', 'Main');
+  await choose(admin, 'From store', 'Main store');
   await choose(admin, 'To store', branch);
   await pick(admin, 'Add product', product);
   await admin.getByLabel('Quantity (pc)').fill('10');
@@ -65,7 +69,7 @@ test('admin receives a purchase into the main store and transfers part of it to 
   await expect(admin.getByRole('heading', { name: /^TRF-/ })).toBeVisible();
 });
 
-test('branch manager activates, sells to a new customer, posts the invoice and takes a payment', async ({ browser }, info) => {
+test('branch manager activates, sells on credit to a new customer, then takes the rest', async ({ browser }, info) => {
   manager = await newPage(browser, info);
   await activate(manager, people.manager, staffPassword);
   await signIn(manager, people.manager, staffPassword);
@@ -77,15 +81,27 @@ test('branch manager activates, sells to a new customer, posts the invoice and t
   await manager.getByLabel('Email (optional)').fill(people.customer);
   await pick(manager, 'Add product', product);
   await manager.getByLabel('Quantity (pc)').fill('4');
-  await manager.getByRole('button', { name: 'Save draft' }).click();
-  await expect(manager.getByRole('heading', { name: 'Draft' })).toBeVisible();
-
-  await manager.getByRole('checkbox', { name: /I checked the batches/ }).click();
-  await manager.getByRole('button', { name: 'Post invoice' }).click();
+  await manager.getByLabel('Amount', { exact: true }).fill('5000');
+  await manager.getByRole('button', { name: 'Create invoice' }).click();
+  await expect(manager.getByText('Say when the remaining debt will be paid.')).toBeVisible();
+  await manager.getByLabel('Payment date', { exact: true }).fill(inDays(0));
+  await manager.getByRole('button', { name: 'Create invoice' }).click();
   await expect(manager.getByRole('heading', { name: /^INV-/ })).toBeVisible();
+  await expect(manager.getByText('Due today')).toBeVisible();
+  const number = await manager.getByRole('heading', { name: /^INV-/ }).innerText();
+
+  await manager.goto('/payments');
+  await expect(manager.getByText('Due today').first()).toBeVisible();
+  await manager.getByRole('radio', { name: 'Debts' }).click();
+  await expect(manager.getByText(customer).last()).toBeVisible();
+
+  await manager.goto('/dashboard');
+  await manager.getByLabel('Find by number').fill(number);
+  await manager.getByText(number, { exact: true }).click();
+  await expect(manager.getByRole('heading', { name: number })).toBeVisible();
 
   await manager.getByRole('button', { name: 'Record payment' }).click();
-  await manager.getByLabel('Amount').fill('12000');
+  await manager.getByRole('button', { name: 'Pay the rest' }).click();
   await manager.getByRole('button', { name: 'Save' }).click();
   await expect(manager.getByRole('heading', { name: /^PAY-/ })).toBeVisible();
 
@@ -114,8 +130,8 @@ test('branch manager turns the proforma into a posted invoice', async () => {
   await manager.getByRole('button', { name: 'Make a sale from this' }).click();
   await manager.getByRole('button', { name: 'Save draft' }).click();
   await expect(manager.getByRole('heading', { name: 'Draft' })).toBeVisible();
-  await manager.getByRole('checkbox', { name: /I checked the batches/ }).click();
-  await manager.getByRole('button', { name: 'Post invoice' }).click();
+  await manager.getByLabel('Payment date', { exact: true }).fill(inDays(7));
+  await manager.getByRole('button', { name: 'Create invoice' }).click();
   await expect(manager.getByRole('heading', { name: /^INV-/ })).toBeVisible();
 });
 

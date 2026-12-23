@@ -7,6 +7,7 @@ import type { Discount } from '../../src/api/types';
 import { dateTime, qty } from '../../src/format';
 import { fill, useI18n } from '../../src/i18n';
 import { ActionError, Badge, ListBody, Pager, Row, Segmented, statusTone, Toolbar } from '../../src/ui/data';
+import { GroupTabs } from '../../src/ui/GroupTabs';
 import { Button, Screen } from '../../src/ui/kit';
 import { RoleGate } from '../../src/ui/SectionStack';
 
@@ -20,6 +21,7 @@ export default function DiscountsScreen() {
   return (
     <RoleGate route="discounts">
       <Screen title={t.discounts.title}>
+        <GroupTabs route="discounts" />
         <Segmented
           value={status}
           options={[

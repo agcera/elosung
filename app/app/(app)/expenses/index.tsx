@@ -5,12 +5,14 @@ import { qs } from '../../../src/api/client';
 import { useAction, useApi } from '../../../src/api/hooks';
 import type { Expense, ExpenseCategory, ExpensePage } from '../../../src/api/types';
 import { useUser } from '../../../src/auth/AuthProvider';
-import { date, moneyShort } from '../../../src/format';
+import { date, money, moneyShort } from '../../../src/format';
 import { fill, useI18n } from '../../../src/i18n';
 import { Attachments, canSeeAttachments } from '../../../src/ui/Attachments';
-import { Badge, KV, ListBody, Pager, ReasonDialog, Row, Section, Sheet, statusTone, Toolbar } from '../../../src/ui/data';
-import { DateRange, localName, monthStart, rangeOk, SelectField, StoreSelect, today } from '../../../src/ui/form';
+import { Badge, FilterBar, KV, Pager, ReasonDialog, Row, statusTone, TableList, Toolbar } from '../../../src/ui/data';
+import { DetailsSheet } from '../../../src/ui/DetailsSheet';
+import { dateRange, localName, monthStart, rangeOk, SelectField, StoreSelect, today } from '../../../src/ui/form';
 import { Button, Screen } from '../../../src/ui/kit';
+import { useViewing } from '../../../src/ui/useViewing';
 
 export default function ExpensesScreen() {
   const { t, lang } = useI18n();
@@ -23,8 +25,7 @@ export default function ExpensesScreen() {
   const [category, setCategory] = useState('');
   const [page, setPage] = useState(1);
   const [voiding, setVoiding] = useState<Expense | null>(null);
-  const [files, setFiles] = useState<Expense | null>(null);
-  const [viewing, setViewing] = useState<Expense | null>(null);
+  const [viewing, setViewing] = useViewing();
   const categories = useApi<ExpenseCategory[]>('/expense-categories');
   const list = useApi<ExpensePage>(
     rangeOk(from, to) ? `/expenses${qs({ from, to, store_id: store, category_id: category, page, per_page: 25 })}` : null,
@@ -34,12 +35,14 @@ export default function ExpensesScreen() {
     fn(v);
     setPage(1);
   };
+  const categoryOf = (e: Expense) => (lang === 'rw' ? e.category_rw : e.category_en);
+  const badge = (e: Expense) => <Badge label={t.status[e.status]} tone={statusTone(e.status)} />;
 
   return (
     <Screen title={t.expenses.title} actions={<Button label={t.expenses.new} onPress={() => router.push('/expenses/new')} />}>
-      <Section>
-        <DateRange from={from} to={to} onFrom={change(setFrom)} onTo={change(setTo)} />
-        {admin ? <StoreSelect allowAll value={store} onChange={change(setStore)} /> : null}
+      <FilterBar footer={list.data ? <KV label={t.common.total} value={money(list.data.posted_total)} strong /> : null}>
+        {dateRange(t, { from, to, onFrom: change(setFrom), onTo: change(setTo) })}
+        {admin ? <StoreSelect allowAll branchesOnly value={store} onChange={change(setStore)} /> : null}
         {categories.data?.length ? (
           <SelectField
             label={t.expenses.category}
@@ -48,51 +51,60 @@ export default function ExpensesScreen() {
             onChange={change(setCategory)}
           />
         ) : null}
-        {list.data ? <KV label={t.common.total} value={moneyShort(list.data.posted_total)} strong /> : null}
-      </Section>
-      <ListBody
+      </FilterBar>
+      <TableList
         query={list}
         items={list.data?.items}
-        render={(e) => (
+        keyOf={(e) => e.id}
+        onPress={(e) => setViewing(e.id)}
+        columns={[
+          { key: 'number', label: t.nav.expenses, flex: 1.5, cell: (e) => e.number },
+          { key: 'category', label: t.expenses.category, cell: categoryOf },
+          { key: 'description', label: t.expenses.description, flex: 2, cell: (e) => e.description },
+          { key: 'date', label: t.common.date, cell: (e) => date(e.expense_date) },
+          { key: 'store', label: t.common.store, cell: (e) => e.store_name },
+          { key: 'amount', label: t.common.amount, right: true, cell: (e) => money(e.amount) },
+          { key: 'status', label: t.common.status, flex: 0.8, cell: badge },
+        ]}
+        row={(e) => (
           <Row
             key={e.id}
-            title={`${e.number} · ${lang === 'rw' ? e.category_rw : e.category_en}`}
+            title={`${e.number} · ${categoryOf(e)}`}
             subtitle={[date(e.expense_date), e.store_name, fill(t.expenses.recordedBy, { name: e.recorded_by_name })].join(' · ')}
             note={[e.description, e.void_reason].filter(Boolean).join(' · ')}
-            onPress={() => setViewing(e)}
+            onPress={() => setViewing(e.id)}
             value={moneyShort(e.amount)}
-            badge={
-              <Toolbar>
-                {canSeeAttachments(user, [e.store_id]) ? (
-                  <Button variant="ghost" label={t.attachments.files} onPress={() => setFiles(e)} />
-                ) : null}
-                {e.status === 'VOIDED' ? (
-                  <Badge label={t.status.VOIDED} tone={statusTone(e.status)} />
-                ) : admin ? (
-                  <Button variant="ghost" label={t.expenses.void} onPress={() => setVoiding(e)} />
-                ) : null}
-              </Toolbar>
-            }
+            badge={e.status === 'VOIDED' ? badge(e) : null}
           />
         )}
       />
       {list.data ? <Pager page={page} perPage={list.data.per_page} total={list.data.total} onPage={setPage} /> : null}
-      <Sheet visible={!!viewing} title={viewing?.number ?? ''} onClose={() => setViewing(null)}>
-        {viewing ? (
+      <DetailsSheet<Expense> path={viewing && `/expenses/${viewing}`} title={(e) => e?.number ?? t.expenses.title} onClose={() => setViewing(null)}>
+        {(e) => (
           <>
-            <KV label={t.expenses.category} value={lang === 'rw' ? viewing.category_rw : viewing.category_en} />
-            <KV label={t.common.amount} value={moneyShort(viewing.amount)} strong />
-            <KV label={t.common.date} value={date(viewing.expense_date)} />
-            <KV label={t.common.store} value={viewing.store_name} />
-            <KV label={t.expenses.recordedByLabel} value={viewing.recorded_by_name} />
-            <KV label={t.expenses.description} value={viewing.description} />
-            {viewing.void_reason ? <KV label={t.common.reason} value={viewing.void_reason} /> : null}
+            <KV label={t.expenses.category} value={categoryOf(e)} />
+            <KV label={t.common.amount} value={money(e.amount)} strong />
+            <KV label={t.common.date} value={date(e.expense_date)} />
+            <KV label={t.common.store} value={e.store_name} />
+            <KV label={t.expenses.recordedByLabel} value={e.recorded_by_name} />
+            <KV label={t.expenses.description} value={e.description} />
+            {e.void_reason ? <KV label={t.common.reason} value={e.void_reason} /> : null}
+            {canSeeAttachments(user, [e.store_id]) ? <Attachments owner="expenses" id={e.id} /> : null}
+            {admin && e.status === 'POSTED' ? (
+              <Toolbar>
+                <Button
+                  variant="danger"
+                  label={t.expenses.void}
+                  onPress={() => {
+                    setViewing(null);
+                    setVoiding(e);
+                  }}
+                />
+              </Toolbar>
+            ) : null}
           </>
-        ) : null}
-      </Sheet>
-      <Sheet visible={!!files} title={`${t.attachments.title} · ${files?.number ?? ''}`} onClose={() => setFiles(null)}>
-        {files ? <Attachments owner="expenses" id={files.id} /> : null}
-      </Sheet>
+        )}
+      </DetailsSheet>
       <ReasonDialog
         visible={!!voiding}
         title={`${t.expenses.void} · ${voiding?.number ?? ''}`}

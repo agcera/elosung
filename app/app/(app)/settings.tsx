@@ -8,7 +8,8 @@ import { useAuth, useUser } from '../../src/auth/AuthProvider';
 import { useI18n, type Language } from '../../src/i18n';
 import { color, radius, space, touch, type } from '../../src/theme';
 import { ActionError, Check, ErrorRetry } from '../../src/ui/data';
-import { Banner, Button, Card, Field, Screen } from '../../src/ui/kit';
+import { GroupTabs } from '../../src/ui/GroupTabs';
+import { Banner, Button, Card, Field, FieldRow, Screen } from '../../src/ui/kit';
 
 const LANGUAGES: { code: Language; name: string }[] = [
   { code: 'en', name: 'English' },
@@ -35,7 +36,8 @@ export default function Settings() {
 
   return (
     <Screen title={t.settings.title}>
-      <Card style={{ gap: space.md, maxWidth: 560 }}>
+      <GroupTabs route="settings" />
+      <Card style={{ gap: space.md, maxWidth: 860 }}>
         <Text style={[type.heading, { color: color.ink }]}>{t.settings.language}</Text>
         {error ? <Banner tone="danger">{t.common.error}</Banner> : null}
         <View accessibilityRole="radiogroup" style={{ flexDirection: 'row', gap: space.sm }}>
@@ -64,7 +66,7 @@ export default function Settings() {
           })}
         </View>
       </Card>
-      <Card style={{ gap: space.sm, maxWidth: 560 }}>
+      <Card style={{ gap: space.sm, maxWidth: 860 }}>
         <Text style={[type.heading, { color: color.ink }]}>{t.settings.account}</Text>
         <Text style={[type.body, { color: color.text }]}>{user.full_name}</Text>
         <Text style={[type.small, { color: color.muted }]}>
@@ -83,7 +85,7 @@ function Business() {
   const settings = useApi<BusinessSettings>('/settings');
   if (!settings.data) {
     return (
-      <Card style={{ maxWidth: 560 }}>
+      <Card style={{ maxWidth: 860 }}>
         {settings.isError ? <ErrorRetry error={settings.error} onRetry={() => settings.refetch()} /> : <ActivityIndicator color={color.brand} />}
       </Card>
     );
@@ -108,7 +110,7 @@ function BusinessForm({ initial }: { initial: BusinessSettings }) {
   };
   const s = t.businessSettings;
   return (
-    <Card style={{ gap: space.md, maxWidth: 560 }}>
+    <Card style={{ gap: space.md, maxWidth: 860 }}>
       <Text style={[type.heading, { color: color.ink }]}>{s.title}</Text>
       <Text style={[type.small, { color: color.muted }]}>{s.intro}</Text>
       <Field
@@ -120,14 +122,16 @@ function BusinessForm({ initial }: { initial: BusinessSettings }) {
         error={daysError}
       />
       <Text style={[type.label, { color: color.ink, marginTop: space.sm }]}>{s.website}</Text>
-      <Field label={s.phone} value={f.company_phone} onChangeText={set('company_phone')} keyboardType="phone-pad" />
-      <Field label={s.email} hint={s.emailHint} value={f.company_email} onChangeText={set('company_email')} keyboardType="email-address" autoCapitalize="none" />
-      <Field label={s.address} value={f.company_address} onChangeText={set('company_address')} />
-      <Field label={s.hours} value={f.company_hours} onChangeText={set('company_hours')} />
-      <Field label={s.taglineEn} value={f.tagline_en} onChangeText={set('tagline_en')} />
-      <Field label={s.taglineRw} value={f.tagline_rw} onChangeText={set('tagline_rw')} />
-      <Field label={s.aboutEn} value={f.about_en} onChangeText={set('about_en')} multiline numberOfLines={4} />
-      <Field label={s.aboutRw} value={f.about_rw} onChangeText={set('about_rw')} multiline numberOfLines={4} />
+      <FieldRow min={300}>
+        <Field label={s.phone} value={f.company_phone} onChangeText={set('company_phone')} keyboardType="phone-pad" />
+        <Field label={s.email} hint={s.emailHint} value={f.company_email} onChangeText={set('company_email')} keyboardType="email-address" autoCapitalize="none" />
+        <Field label={s.address} value={f.company_address} onChangeText={set('company_address')} />
+        <Field label={s.hours} value={f.company_hours} onChangeText={set('company_hours')} />
+        <Field label={s.taglineEn} value={f.tagline_en} onChangeText={set('tagline_en')} />
+        <Field label={s.taglineRw} value={f.tagline_rw} onChangeText={set('tagline_rw')} />
+        <Field label={s.aboutEn} value={f.about_en} onChangeText={set('about_en')} multiline numberOfLines={4} />
+        <Field label={s.aboutRw} value={f.about_rw} onChangeText={set('about_rw')} multiline numberOfLines={4} />
+      </FieldRow>
       <Check label={s.showPrices} value={f.show_prices} onChange={set('show_prices')} />
       <ActionError error={save.error} />
       {saved ? <Banner tone="success">{s.saved}</Banner> : null}

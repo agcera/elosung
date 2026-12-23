@@ -1,7 +1,7 @@
 # Manual test flows
 
 Start: `make up`, `make db-reset`, `make seed-dev` (note the printed password, `PW` below), `make api`, `make web` → http://localhost:8081. Mail: http://localhost:8025.
-Accounts: admin@example.test (Admin), manager.main@ / manager.musanze@ / manager.huye@example.test (store managers), marketer@example.test, alice@example.test (customer).
+Accounts: admin@example.test (Admin), manager.remera@ / manager.musanze@ / manager.huye@example.test (store managers), marketer@example.test, alice@example.test (customer).
 ✅ = should work, ❌ = should be refused with the message shown.
 
 ## 1. Public site (signed out)
@@ -30,45 +30,55 @@ Accounts: admin@example.test (Admin), manager.main@ / manager.musanze@ / manager
 1. Stores: new `RUB` / `Rubavu` / `Rubavu` / Branch ✅. ❌ code `r` → "2–16 letters, digits or dashes". ❌ second Main store refused.
 2. Deactivate Musanze (has stock) ❌ "move the store's stock out before deactivating it". Deactivate Rubavu (empty) ✅.
 3. Categories: new `Tools` / `Ibikoresho` ✅; again `Tools` ❌ "a category with this name exists".
-4. Product: Tools, SKU `TL-HAMMER`, `Hammer` / `Inyundo`, unit `pc`, price `8500`, min stock `5` ✅. ❌ price `-1` or `1.234` → "price must be positive with at most 2 decimals". ❌ min stock `-1` → "cannot be negative".
+4. Product: Tools, `Hammer` / `Inyundo`, unit `pc`, price `8500`, min stock `5` ✅. ❌ no price; ❌ a second `Hammer`; ❌ price `-1` or `1.234` → "price must be positive with at most 2 decimals". ❌ min stock `-1` → "cannot be negative".
 5. Upload image PNG/JPEG < 5 MB ✅ shows in catalogue. ❌ 6 MB file → "at most 5 MB"; ❌ a .txt renamed .png → "use a JPEG, PNG or WebP image". Remove image ✅.
 6. Prices: Hammer new price `9000` from tomorrow ✅; ❌ date yesterday → "prices cannot be back-dated"; ❌ same date again → "a price already starts at or after this date". Edit price via product form ❌ "change prices through the price history".
-7. Manager/Marketer: products visible, no edit buttons.
+7. Products show as a table on wide screens; a click opens the details dialog, Edit opens the form. Customers and users work the same way.
+8. Manager/Marketer: products visible, no edit buttons.
+9. "Main store" shows in blue wherever stores are listed.
 
 ## 5. Suppliers, purchases, labels (Admin)
 1. Supplier `Test Supplies` / `Jane` / `+250 788 300 400` ✅.
-2. Purchase: Test Supplies, purchase date today, arrival today, Hammer qty `30` cost `6000` extra `200` ✅ → stock in Main.
-   - ❌ no items → "add at least one item"; arrival before purchase date → "arrival cannot be before purchase"; cost `-5` → "costs cannot be negative".
+2. Purchase: Test Supplies, date already today, Hammer qty `30`, unit cost `6000`, extra cost per unit `200` → line shows cost per unit 6,200, the current selling price, profit per unit and line total 186,000; purchase subtotal above Save ✅ → stock in the main store.
+   - New selling price `9500` → profit changes while typing; after saving, the product's price is 9,500 in every store. A price below the cost per unit shows a warning.
+   - "+ New supplier" creates one without leaving the form and selects it.
+   - ❌ no items → "add at least one item"; cost `-5` → "costs cannot be negative". A product already on the purchase is not offered again.
 3. Attach `bill.pdf` ✅, download ✅ same name; ❌ `.exe` or > 10 MB → "use a PDF, JPEG, PNG or WebP file" / "at most 10 MB". Delete attachment ✅ (admin only).
 4. Labels: print 10 ✅; ❌ 0 or 1000 copies.
 5. Reverse purchase (reason `Wrong supplier`) ✅ stock removed. Reverse again ❌ "only posted purchases can be reversed". Reverse a purchase whose stock was already sold/transferred ❌ (not enough stock).
 
 ## 6. Stock, transfers, adjustments
-1. Stock: Main shows quantities per product and batch; low-stock items (below min) flagged.
-2. Transfer (Admin): Main → Huye, Cement `10` ✅. ❌ same store both sides → "source and destination must differ"; ❌ qty above Main stock → "not enough stock in the source store"; ❌ no items.
+1. Stock: the main store shows quantities by product and by purchase (searchable by purchase number); low-stock items (below min) flagged.
+2. Transfer (Admin): Main store → Huye, Cement `10` ✅ (the oldest stock moves first). The list filters by several stores at once. ❌ same store both sides → "source and destination must differ"; ❌ qty above Main stock → "not enough stock in the source store"; ❌ no items.
 3. Reverse transfer ✅; second time ❌.
-4. Adjustment (Admin): Main, a Cement batch, `-3`, reason `Broken bags` ✅. ❌ qty `0` → "a non-zero quantity…"; ❌ larger than stock.
+4. Adjustment (Admin): Stock → By purchase, a Cement row in the main store, `-3`, reason `Broken bags` ✅. ❌ qty `0` → "a non-zero quantity…"; ❌ larger than stock.
 5. Movements list shows purchase, transfer, sale, adjustment rows.
 6. Manager Huye: sees stock and transfers, cannot create transfers or adjustments.
+7. The main store is not offered when creating a sale, a payment or an expense.
 
-## 7. Customers (Manager main)
+## 7. Customers (Manager Remera)
+0. List is A–Z; tap a letter, tick "With debt only" ✅.
 1. New: `Eric Test`, `+250 788 400 500`, email `eric@example.test` ✅. ❌ no phone → "phone is required"; email `eric` → "enter a valid email address".
 2. Invite → email → activate → sign in as Eric: sees own statement only.
 3. Invite Alice again ❌ "this customer can already sign in". Change Alice's email ❌ "the email of an activated customer login cannot be changed here". Invite a customer with no email ❌ "add the customer's email before inviting".
 4. Marketer: can view customers, cannot create or edit.
 
-## 8. Proformas (Marketer)
-1. New for Samuel Kayitare: Cement `20`, Wall paint `2` ✅ → PDF downloads with company details and validity date.
+## 8. Proformas (Marketer, Manager or Admin)
+1. New for Samuel Kayitare: Cement `20`, Wall paint `2` ✅ → PDF downloads, laid out like the company's paper pad: logo, TINs, place and date, empty PAID/UNPAID boxes, red number, ruled item table with TOTAL, signature lines, then validity date and notes in small print. "Code" stays blank.
    - ❌ same product twice → "each product may appear once"; qty `0.0001` → "quantity must be positive with at most 3 decimals"; no customer → "choose a customer or register a new one"; product without price → "a product on the quote has no current price".
 2. Cancel a proforma ✅; cancel again ❌ "this proforma is already cancelled".
-3. Manager: can view/download, cannot create.
+3. Admins, managers and marketers see each other's proformas and can create them. Only the issuer or an admin cancels one; only admins and managers turn one into a sale.
 4. Admin Settings: validity `400` ❌ "validity must be 1–365 days"; `14` ✅ → new proformas expire in 14 days.
 
 ## 9. Sales and invoices (Manager Musanze)
-1. New sale, customer Claude Mugisha, Musanze store, Double socket `5` ✅ draft. Edit qty to `6` ✅.
+1. New sale, customer Claude Mugisha, Double socket `5` → live subtotal; "Save draft" ✅. Edit qty to `6` ✅.
    - ❌ qty above store stock → "not enough stock in this store"; no items → "add at least one product"; change store on the draft → "create a new sale to sell from another store".
 2. From proforma: Samuel's proforma lines → sale at quoted price ✅; ❌ qty above remaining proforma qty; price changed since quote → "confirm to continue".
-3. Post: without ticking batch confirmation ❌ "confirm the goods match the allocated batches"; ticked ✅ → invoice number, PDF ✅, stock reduced.
+3. "Create invoice" (on a new sale or a draft) takes the payment with it:
+   - Two methods, for example Cash `2000` and Mobile money `3000` → amount remaining updates; more than the total ❌.
+   - Remaining above 0 ❌ without a payment date → "Say when the remaining debt will be paid."; one date ✅, or installments that add up to the debt ✅ (❌ two on the same date).
+   - ✅ → invoice number, PDF ✅ with a debt section (dates, one time or installments), stock reduced, oldest first.
+   - Paid in full → no date asked, no debt section.
 4. Edit or delete a posted sale ❌ "only draft sales can be changed". Delete a plain draft ✅.
 5. Price change between draft and posting (admin sets new price today) → post ❌ "a price changed since the draft was made; refresh the draft".
 6. Reverse (Admin, reason `Wrong customer`) ✅ stock back. Reverse a sale with payments allocated ❌ "reverse the payments on this invoice first". Reverse a draft ❌.
@@ -81,8 +91,10 @@ Accounts: admin@example.test (Admin), manager.main@ / manager.musanze@ / manager
 4. Reject ✅; decide again ❌ "only pending requests can be decided". Delete a draft that has requests ❌ "drafts with discount requests are kept for the record".
 
 ## 11. Payments and debts (Manager)
-1. Debts: lists customers with balances (seeded: Alice, Claude, Samuel…).
-2. Payment Claude, `50000`, Mobile money, ref `MM-1` ✅ → settles the oldest open invoices first; statement updates.
+1. Payments → "Debts" (red): customers with balances, next payment date and overdue amount. The Payments tab shows alerts for dates due within 3 days or passed.
+2. Payment Claude, `50000`, Mobile money, ref `MM-1` ✅ → settles the oldest open invoices first; statement updates. What remains needs a date or installments, which replace the dates of all the customer's open invoices.
+   - Two methods in one form → one payment record each.
+   - Reminder emails (hourly check from 07:00 Kigali): 3 days before, on the day, then weekly, to admins, the store's managers and the customer when they have an email.
    - ❌ amount above debt → "the customer owes …; record at most that amount"; method `VISA` → "CASH, BANK, MOBILE_MONEY or CHEQUE"; future date → "the payment date cannot be in the future"; manual allocations not summing to amount → "allocations must add up to the payment amount".
 3. Submit the same payment twice quickly (double-click) → only one recorded.
 4. Attach receipt image ✅. Reverse (Admin, reason `Bounced`) ✅ debt restored; again ❌ "this payment is already reversed".
@@ -98,8 +110,8 @@ Accounts: admin@example.test (Admin), manager.main@ / manager.musanze@ / manager
 2. Manager: menu absent / refused.
 
 ## 14. Dashboard and reports
-1. Dashboard for each role shows only that role's figures (manager: own store; customer: own balance).
-2. Reports (Admin): sales, expenses, payments, stock, debts, profit, purchases, proformas, marketing, stores; grouping (sales: day, product, store, customer, seller), store filter.
+1. Dashboard for each role shows only that role's figures (manager: own store; customer: own balance). Search `2026` or a full number → matching invoices, payments, proformas, transfers, purchases and expenses the role may open; a click opens it.
+2. Reports (Admin): full business report (per store or per day), sales, profit, expenses, payments, stock, debts, purchases, proformas, marketing. Every report has "Group by", with Day among the choices (stock: daily in and out; debts: by payment date); store filter.
    - ❌ start after end → "the start date is after the end date"; period > 3 years → "choose a period of at most three years".
    - Export each as xlsx and pdf ✅ opens.
 3. Manager: only sales, expenses, payments, stock, debts for own store; profit etc. refused.

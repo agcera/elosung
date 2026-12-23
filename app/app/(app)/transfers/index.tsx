@@ -7,41 +7,64 @@ import type { TransferSummary } from '../../../src/api/types';
 import { useUser } from '../../../src/auth/AuthProvider';
 import { dateTime, qtyShort } from '../../../src/format';
 import { useI18n } from '../../../src/i18n';
-import { Badge, ListBody, Pager, Row, statusTone } from '../../../src/ui/data';
-import { StoreSelect } from '../../../src/ui/form';
+import { Badge, CellText, FilterBar, Pager, Row, statusTone, TableList } from '../../../src/ui/data';
+import { StoreMultiSelect } from '../../../src/ui/form';
+import { GroupTabs } from '../../../src/ui/GroupTabs';
 import { Button, Screen } from '../../../src/ui/kit';
+import { StoreName } from '../../../src/ui/StoreName';
 
 export default function TransfersScreen() {
   const { t } = useI18n();
   const user = useUser();
   const router = useRouter();
   const admin = user.role === 'ADMIN';
-  const [store, setStore] = useState('');
+  const [stores, setStores] = useState<string[]>([]);
   const [page, setPage] = useState(1);
-  const list = useList<TransferSummary>(`/transfers${qs({ store_id: store, page, per_page: 25 })}`);
+  const list = useList<TransferSummary>(`/transfers${qs({ store_ids: stores.join(','), page, per_page: 25 })}`);
+  const open = (x: TransferSummary) => router.push(`/transfers/${x.id}`);
+  const from = (x: TransferSummary) => <StoreName name={x.from_store_name} main={x.from_main} />;
+  const to = (x: TransferSummary) => <StoreName name={x.to_store_name} main={x.to_main} />;
   return (
     <Screen title={t.transfers.title} actions={admin ? <Button label={t.transfers.new} onPress={() => router.push('/transfers/new')} /> : undefined}>
+      <GroupTabs route="transfers" />
       {admin ? (
-        <StoreSelect
-          allowAll
-          value={store}
-          onChange={(v) => {
-            setStore(v);
-            setPage(1);
-          }}
-        />
+        <FilterBar>
+          <StoreMultiSelect
+            values={stores}
+            onChange={(v) => {
+              setStores(v);
+              setPage(1);
+            }}
+          />
+        </FilterBar>
       ) : null}
-      <ListBody
+      <TableList
         query={list}
         items={list.data?.items}
-        render={(x) => (
+        keyOf={(x) => x.id}
+        onPress={open}
+        columns={[
+          { key: 'number', label: t.transfers.number, flex: 1.4, cell: (x) => x.number },
+          { key: 'from', label: t.transfers.from, flex: 1.5, cell: (x) => <CellText>{from(x)}</CellText> },
+          { key: 'to', label: t.transfers.to, flex: 1.5, cell: (x) => <CellText>{to(x)}</CellText> },
+          { key: 'date', label: t.common.date, flex: 1.3, cell: (x) => dateTime(x.posted_at) },
+          { key: 'qty', label: t.common.qty, right: true, flex: 0.8, cell: (x) => qtyShort(x.total_qty) },
+          { key: 'status', label: t.common.status, cell: (x) => <Badge label={t.status[x.status]} tone={statusTone(x.status)} /> },
+        ]}
+        row={(x) => (
           <Row
             key={x.id}
-            title={`${x.number} · ${x.from_store_name} → ${x.to_store_name}`}
-            subtitle={dateTime(x.posted_at)}
+            title={
+              <>
+                {from(x)}
+                {' → '}
+                {to(x)}
+              </>
+            }
+            subtitle={`${x.number} · ${dateTime(x.posted_at)}`}
             value={qtyShort(x.total_qty)}
             badge={x.status !== 'POSTED' ? <Badge label={t.status[x.status]} tone={statusTone(x.status)} /> : null}
-            onPress={() => router.push(`/transfers/${x.id}`)}
+            onPress={() => open(x)}
           />
         )}
       />

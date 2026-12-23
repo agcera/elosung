@@ -18,7 +18,7 @@ struct Fx {
     main: String,
     branch: String,
     product: String,
-    unpriced: String,
+    cable: String,
 }
 
 fn dec(v: &Value) -> Decimal {
@@ -55,15 +55,15 @@ async fn setup(pool: PgPool) -> Fx {
         .post(
             "/products",
             &admin,
-            json!({ "category_id": id(&cat.body), "sku": "SOCK-1", "name_en": "Socket", "name_rw": "Soketi",
+            json!({ "category_id": id(&cat.body), "name_en": "Socket", "name_rw": "Soketi",
                     "unit": "pc", "price": "3000" }),
         )
         .await;
-    let unpriced = a
+    let cable = a
         .post(
             "/products",
             &admin,
-            json!({ "category_id": id(&cat.body), "sku": "CABLE-1", "name_en": "Cable", "name_rw": "Umugozi", "unit": "m" }),
+            json!({ "category_id": id(&cat.body), "name_en": "Cable", "name_rw": "Umugozi", "unit": "m", "price": "900" }),
         )
         .await;
     let supplier = a
@@ -77,7 +77,7 @@ async fn setup(pool: PgPool) -> Fx {
         .post(
             "/purchases",
             &admin,
-            json!({ "supplier_id": id(&supplier.body), "purchase_date": "2026-12-01", "arrival_date": "2026-12-01",
+            json!({ "supplier_id": id(&supplier.body), "purchase_date": "2026-12-01",
                     "items": [{ "product_id": id(&product.body), "qty": "10", "unit_cost": "2000" }] }),
         )
         .await;
@@ -103,7 +103,7 @@ async fn setup(pool: PgPool) -> Fx {
     .await;
     Fx {
         product: id(&product.body),
-        unpriced: id(&unpriced.body),
+        cable: id(&cable.body),
         main: main_id,
         branch: branch_id,
         a,
@@ -184,37 +184,37 @@ async fn later_price_changes_do_not_alter_an_issued_proforma(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "elosung_api::MIGRATOR")]
-async fn only_marketers_issue_and_each_sees_only_their_own(pool: PgPool) {
+async fn staff_issue_proformas_and_see_all_of_them(pool: PgPool) {
     let fx = setup(pool).await;
-    let body = json!({ "new_customer": new_customer(), "items": [{ "product_id": fx.product, "qty": "1" }] });
-    assert_eq!(
-        fx.a.post("/proformas", &fx.admin, body.clone())
-            .await
-            .status,
-        StatusCode::FORBIDDEN
+    let customer = issue(&fx, "1").await["customer_id"].clone();
+    let body =
+        json!({ "customer_id": customer, "items": [{ "product_id": fx.product, "qty": "1" }] });
+    let mut issued = Vec::new();
+    for token in [&fx.admin, &fx.mgr] {
+        let res = fx.a.post("/proformas", token, body.clone()).await;
+        assert_eq!(res.status, StatusCode::CREATED, "{:?}", res.body);
+        issued.push(res.body);
+    }
+    for token in [&fx.admin, &fx.mgr, &fx.mkt] {
+        assert_eq!(fx.a.get("/proformas", token).await.body["total"], 3);
+        for p in &issued {
+            let res = fx.a.get(&format!("/proformas/{}", id(p)), token).await;
+            assert_eq!(res.status, StatusCode::OK);
+        }
+    }
+    let by_issuer = format!(
+        "/proformas?issued_by={}",
+        issued[0]["issued_by"].as_str().unwrap()
     );
-    assert_eq!(
-        fx.a.post("/proformas", &fx.mgr, body).await.status,
-        StatusCode::FORBIDDEN
-    );
-
-    let p = issue(&fx, "1").await;
-    let other = staff_token(&fx.a, &fx.admin, "MARKETER", "mkt2@example.test", None).await;
-    assert_eq!(
-        fx.a.get(&format!("/proformas/{}", id(&p)), &other)
-            .await
-            .status,
-        StatusCode::NOT_FOUND
-    );
-    assert_eq!(fx.a.get("/proformas", &other).await.body["total"], 0);
-    assert_eq!(
-        fx.a.get(&format!("/proformas/{}", id(&p)), &fx.mgr)
-            .await
-            .status,
-        StatusCode::OK
-    );
+    assert_eq!(fx.a.get(&by_issuer, &fx.mkt).await.body["total"], 1);
+    fx.a.patch(
+        &format!("/customers/{}", customer.as_str().unwrap()),
+        &fx.admin,
+        json!({ "tin": "100200300" }),
+    )
+    .await;
     let by_tin = fx.a.get("/proformas?q=100200300", &fx.admin).await.body;
-    assert_eq!(by_tin["total"], 1);
+    assert_eq!(by_tin["total"], 3);
 }
 
 #[sqlx::test(migrator = "elosung_api::MIGRATOR")]
@@ -222,11 +222,6 @@ async fn proforma_input_is_validated(pool: PgPool) {
     let fx = setup(pool).await;
     let customer = issue(&fx, "1").await["customer_id"].clone();
     let post = |body: Value| fx.a.post("/proformas", &fx.mkt, body);
-    let res = post(
-        json!({ "customer_id": customer, "items": [{ "product_id": fx.unpriced, "qty": "1" }] }),
-    )
-    .await;
-    assert_eq!(res.body["error"]["code"], "no_price");
     let res = post(json!({ "customer_id": customer, "items": [
         { "product_id": fx.product, "qty": "1" }, { "product_id": fx.product, "qty": "2" }] }))
     .await;
@@ -250,7 +245,7 @@ async fn issuer_or_admin_can_cancel_once(pool: PgPool) {
     let other = staff_token(&fx.a, &fx.admin, "MARKETER", "mkt2@example.test", None).await;
     assert_eq!(
         fx.a.post(&path, &other, json!({})).await.status,
-        StatusCode::NOT_FOUND
+        StatusCode::FORBIDDEN
     );
     assert_eq!(
         fx.a.post(&path, &fx.mgr, json!({})).await.status,
@@ -289,8 +284,8 @@ async fn past_validity_shows_expired(pool: PgPool) {
     let p = issue(&fx, "1").await;
     // Proformas are immutable except cancellation, so build an old one directly.
     let old: String = sqlx::query_scalar(
-        "INSERT INTO proformas (number, customer_id, marketer_id, issued_at, valid_until)
-         SELECT 'PRO-2025-000099', customer_id, marketer_id, now() - interval '40 days', now() - interval '10 days'
+        "INSERT INTO proformas (number, customer_id, issued_by, issued_at, valid_until)
+         SELECT 'PRO-2025-000099', customer_id, issued_by, now() - interval '40 days', now() - interval '10 days'
            FROM proformas WHERE id = $1::uuid RETURNING id::text",
     )
     .bind(id(&p))
@@ -324,7 +319,7 @@ async fn database_rejects_proforma_line_with_wrong_price(pool: PgPool) {
          SELECT proforma_id, $2::uuid, price_id, 1, unit_price, unit_price, 0 FROM proforma_items WHERE proforma_id = $1::uuid",
     )
     .bind(id(&p))
-    .bind(&fx.unpriced)
+    .bind(&fx.cable)
     .execute(&pool)
     .await
     .unwrap_err();
@@ -369,7 +364,7 @@ async fn proforma_pdf_renders_in_both_languages(pool: PgPool) {
     let (status, _, _) =
         fx.a.raw(&format!("/proformas/{}/pdf", id(&en)), &other)
             .await;
-    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(status, StatusCode::OK);
 }
 
 #[sqlx::test(migrator = "elosung_api::MIGRATOR")]

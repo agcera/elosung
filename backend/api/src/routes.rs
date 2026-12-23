@@ -21,8 +21,10 @@ pub fn router(state: AppState) -> Router {
         .merge(crate::proformas::router())
         .merge(crate::sales::router())
         .merge(crate::payments::router())
+        .merge(crate::debts::router())
         .merge(crate::expenses::router())
         .merge(crate::reports::router())
+        .merge(crate::search::router())
         .merge(crate::audit::router())
         .merge(crate::site::router())
         .merge(crate::attachments::router());

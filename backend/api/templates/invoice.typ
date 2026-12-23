@@ -22,6 +22,10 @@
     grand: "Igiteranyo cyose",
     paid: "Byishyuwe",
     balance: "Ibisigaye kwishyurwa",
+    debt: "Umwenda usigaye ku wa",
+    due: "Itariki yo kwishyura",
+    once: "Uzishyurwa inshuro imwe",
+    parts: "Uzishyurwa mu byiciro",
     notes: "Icyitonderwa",
     by: "Yagurishijwe na",
     reversed: "YASESWE",
@@ -47,6 +51,10 @@
     grand: "Total",
     paid: "Paid",
     balance: "Balance due",
+    debt: "Debt as of",
+    due: "Payment date",
+    once: "To be paid at once",
+    parts: "To be paid in installments",
     notes: "Notes",
     by: "Sold by",
     reversed: "REVERSED",
@@ -113,7 +121,7 @@
   ),
   ..data.lines.map(l => (
     str(l.no),
-    [#l.name #linebreak() #text(size: 8pt, fill: muted, l.sku)],
+    [#l.name],
     l.unit,
     l.qty,
     l.unit_price,
@@ -154,6 +162,24 @@
     } else { () },
   )
 ])
+
+#if data.debt.len() > 0 and not data.reversed [
+  #v(12pt)
+  #block(breakable: false)[
+    #text(size: 8pt, fill: muted, upper(t.debt + " " + data.as_of))
+    #h(1fr)
+    #text(size: 8.5pt, fill: muted, if data.debt.len() == 1 { t.once } else { t.parts })
+    #v(-4pt)
+    #table(
+      columns: (1fr, auto),
+      stroke: (x, y) => if y == 0 { (bottom: 0.8pt + brand) } else { (bottom: 0.4pt + rule) },
+      inset: (x: 5pt, y: 5pt),
+      align: (left, right),
+      ..(t.due, t.total + " (" + data.currency + ")").map(h => text(size: 8.5pt, weight: "bold", fill: muted, h)),
+      ..data.debt.map(d => (d.due, d.amount)).flatten(),
+    )
+  ]
+]
 
 #if data.notes != none [
   #v(12pt)

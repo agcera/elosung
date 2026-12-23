@@ -104,10 +104,6 @@ fn rule_code(constraint: Option<&str>, hint: Option<&str>) -> (&'static str, &'s
         (Some("transfers_distinct_stores"), _) => {
             ("same_store", "source and destination stores must differ")
         }
-        (Some("purchases_arrival_after_purchase"), _) => (
-            "arrival_before_purchase",
-            "arrival date cannot be before the purchase date",
-        ),
         (Some(_), _) if hint.is_none() => ("rule_violation", "the request breaks a business rule"),
         (_, Some("posted_immutable")) => ("posted_immutable", "posted documents cannot be changed"),
         (_, Some("append_only")) => ("append_only", "this record cannot be changed or deleted"),
@@ -117,6 +113,11 @@ fn rule_code(constraint: Option<&str>, hint: Option<&str>) -> (&'static str, &'s
             "main_store_locked",
             "the main store cannot be removed or deactivated",
         ),
+        (_, Some("main_store_no_trade")) => (
+            "main_store_no_trade",
+            "the main store only receives purchases and distributes stock",
+        ),
+        (_, Some("price_required")) => ("price_required", "a product needs a selling price"),
         (_, Some("stock_mismatch")) => (
             "stock_mismatch",
             "stock movements do not match the document",
@@ -179,6 +180,10 @@ fn rule_code(constraint: Option<&str>, hint: Option<&str>) -> (&'static str, &'s
         (_, Some("allocation_sum")) => (
             "allocation_sum",
             "the payment must be fully allocated to invoices",
+        ),
+        (_, Some("due_date_required")) => (
+            "due_date_required",
+            "say when the remaining amount will be paid",
         ),
         (_, Some("movement_reference")) => (
             "movement_reference",

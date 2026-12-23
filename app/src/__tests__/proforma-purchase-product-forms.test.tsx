@@ -8,7 +8,7 @@ import NewPurchaseScreen from '../../app/(app)/purchases/new';
 import { fill } from '../i18n';
 import { alice, en, fakeApi, page, pick, pickDate, press, renderScreen, socket, supplier, type, users, writes } from '../testing/harness';
 
-const mockRouter = { replace: jest.fn(), back: jest.fn(), push: jest.fn(), canGoBack: () => false };
+const mockRouter = { replace: jest.fn(), dismissTo: jest.fn(), back: jest.fn(), push: jest.fn(), canGoBack: () => false };
 let mockUser: Me = users.marketer;
 let mockParams: Record<string, string> = {};
 jest.mock('expo-router', () => ({ useRouter: () => mockRouter, useLocalSearchParams: () => mockParams }));
@@ -87,9 +87,6 @@ describe('new purchase', () => {
     expect(await screen.findByText(en.errors.purchase_empty)).toBeTruthy();
     await pick(en.purchases.supplier, 'Supply Co');
     await pickDate(en.purchases.purchaseDate, '2026-12-01');
-    await pickDate(en.purchases.arrivalDate, '2026-11-30');
-    expect(screen.getByText(fill(en.common.dateTooEarly, { date: '2026-12-01' }))).toBeTruthy();
-    await pickDate(en.purchases.arrivalDate, '2026-12-02');
     await pick(en.purchases.addItem, 'Socket');
     await press(en.common.save);
     expect(screen.getByText(en.errors.invalid_quantity)).toBeTruthy();
@@ -98,7 +95,11 @@ describe('new purchase', () => {
     await type(`${en.common.qty} (pc)`, '20');
     await type(en.purchases.unitCost, '2000');
     await type(opt(en.purchases.extraCost), '500');
-    expect(screen.getByText('40,500')).toBeTruthy();
+    // 20 × (2,000 + 500); profit against today's price of 3,000, then against the new one.
+    expect(screen.getAllByText('50,000')).toHaveLength(2);
+    expect(screen.getByText(fill(en.purchases.margin, { amount: '500', percent: '16.7' }))).toBeTruthy();
+    await type(opt(en.purchases.newPrice), '4000');
+    expect(screen.getByText(fill(en.purchases.margin, { amount: '1,500', percent: '37.5' }))).toBeTruthy();
     await press(en.common.save);
     await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledWith('/purchases/pur-1'));
     const [post] = writes(calls);
@@ -106,9 +107,23 @@ describe('new purchase', () => {
     expect(post.body).toMatchObject({
       supplier_id: supplier.id,
       purchase_date: '2026-12-01',
-      arrival_date: '2026-12-02',
-      items: [{ product_id: socket.id, qty: '20', unit_cost: '2000', extra_cost: '500' }],
+      items: [{ product_id: socket.id, qty: '20', unit_cost: '2000', extra_unit_cost: '500', selling_price: '4000' }],
     });
+  });
+
+  it('creates a supplier without leaving the purchase', async () => {
+    const calls = fakeApi([
+      ['GET', '/suppliers', { json: page([]) }],
+      ['POST', '/suppliers', { status: 201, json: { ...supplier, id: 's-2', company_name: 'New Supplies' } }],
+    ]);
+    await renderScreen(<NewPurchaseScreen />);
+    await press(`+ ${en.suppliers.new}`);
+    await type(en.suppliers.company, 'New Supplies');
+    await type(en.suppliers.contact, 'Jane');
+    await type(en.suppliers.phone, '0788000001');
+    await press(en.common.create);
+    expect(await screen.findByText('New Supplies')).toBeTruthy();
+    expect(writes(calls)[0].body).toMatchObject({ company_name: 'New Supplies', contact_person: 'Jane', phone: '0788000001' });
   });
 });
 
@@ -118,36 +133,32 @@ describe('new product', () => {
     mockParams = { id: 'new' };
   });
 
-  it('requires category, SKU, both names and unit, and sends trimmed values', async () => {
+  it('requires category, both names, unit and price, and sends trimmed values', async () => {
     const calls = fakeApi([
       ['GET', '/categories', { json: [{ id: 'cat-1', name_en: 'Electrical', name_rw: 'Amashanyarazi', description: null, is_active: true }] }],
       ['POST', '/products', { status: 201, json: { id: 'p-new' } }],
     ]);
     await renderScreen(<ProductScreen />);
     await press(en.common.create);
-    expect((await screen.findAllByText(en.common.required)).length).toBeGreaterThanOrEqual(4);
+    expect((await screen.findAllByText(en.common.required)).length).toBe(5);
     expect(writes(calls)).toEqual([]);
 
     await pick(en.products.category, 'Electrical');
-    await type(en.products.sku, ' CAB-2 ');
-    await type(en.products.nameEn, 'Cable');
+    await type(en.products.nameEn, ' Cable ');
     await type(en.products.nameRw, 'Umugozi');
     await type(en.products.unit, 'm');
-    await type(opt(en.products.price), '12x');
-    expect(screen.getByText(en.common.invalidNumber)).toBeTruthy();
+    await type(en.products.price, '12x');
+    expect(screen.getByText(en.errors.invalid_price)).toBeTruthy();
     await press(en.common.create);
     expect(writes(calls)).toEqual([]);
-    await type(opt(en.products.price), '1500');
+    await type(en.products.price, '1500');
     await press(en.common.create);
-    await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledWith('/products/p-new'));
+    await waitFor(() => expect(mockRouter.dismissTo).toHaveBeenCalledWith('/products?view=p-new'));
     expect(writes(calls)[0].body).toEqual({
       category_id: 'cat-1',
-      sku: 'CAB-2',
-      barcode: null,
       name_en: 'Cable',
       name_rw: 'Umugozi',
       description: null,
-      brand: null,
       unit: 'm',
       min_stock: '0',
       price: '1500',

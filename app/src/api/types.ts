@@ -22,12 +22,9 @@ export type Category = { id: string; name_en: string; name_rw: string; descripti
 export type Product = {
   id: string;
   category_id: string;
-  sku: string;
-  barcode: string | null;
   name_en: string;
   name_rw: string;
   description: string | null;
-  brand: string | null;
   unit: string;
   image_key: string | null;
   min_stock: Dec;
@@ -55,9 +52,7 @@ export type PurchaseSummary = {
   number: string | null;
   supplier_id: string;
   supplier_name: string;
-  supplier_invoice_no: string | null;
   purchase_date: string;
-  arrival_date: string;
   store_id: string;
   status: 'DRAFT' | 'POSTED' | 'REVERSED';
   notes: string | null;
@@ -70,11 +65,9 @@ export type Batch = {
   product_id: string;
   product_name_en: string;
   product_name_rw: string;
-  sku: string;
-  batch_no: string;
   qty_received: Dec;
   unit_cost: Dec;
-  extra_cost: Dec;
+  extra_unit_cost: Dec;
   landed_unit_cost: Dec;
 };
 
@@ -88,8 +81,10 @@ export type TransferSummary = {
   number: string;
   from_store_id: string;
   from_store_name: string;
+  from_main: boolean;
   to_store_id: string;
   to_store_name: string;
+  to_main: boolean;
   status: 'POSTED' | 'REVERSED';
   notes: string | null;
   created_by: string;
@@ -100,7 +95,7 @@ export type TransferSummary = {
 };
 
 export type Transfer = TransferSummary & {
-  items: { batch_id: string; batch_no: string; product_id: string; product_name_en: string; product_name_rw: string; sku: string; qty: Dec }[];
+  items: { batch_id: string; purchase_number: string; product_id: string; product_name_en: string; product_name_rw: string; qty: Dec }[];
   reversal_block: ReversalBlock;
 };
 
@@ -108,7 +103,6 @@ export type StockRow = {
   store_id: string;
   store_name: string;
   product_id: string;
-  sku: string;
   product_name_en: string;
   product_name_rw: string;
   unit: string;
@@ -121,7 +115,7 @@ export type BatchStock = {
   store_id: string;
   store_name: string;
   batch_id: string;
-  batch_no: string;
+  purchase_number: string;
   product_id: string;
   product_name_en: string;
   product_name_rw: string;
@@ -135,7 +129,7 @@ export type Movement = {
   store_id: string;
   store_name: string;
   batch_id: string;
-  batch_no: string;
+  purchase_number: string;
   product_id: string;
   product_name_en: string;
   product_name_rw: string;
@@ -162,6 +156,8 @@ export type Customer = {
   is_active: boolean;
   login_status: string;
   created_at: string;
+  /** Balance over every store; null for marketers. */
+  debt: Dec | null;
 };
 
 export type SaleStatus = 'DRAFT' | 'POSTED' | 'REVERSED';
@@ -193,7 +189,6 @@ export type SaleSummary = {
 export type SaleLine = {
   id: string;
   product_id: string;
-  sku: string;
   product_name_en: string;
   product_name_rw: string;
   unit: string;
@@ -206,7 +201,6 @@ export type SaleLine = {
   proforma_item_id: string | null;
   proforma_number: string | null;
   quoted_unit_price: Dec | null;
-  batches: { batch_id: string; batch_no: string; qty: Dec; unit_cost?: Dec | null }[];
 };
 
 export type Discount = {
@@ -223,7 +217,17 @@ export type Discount = {
   decided_at: string | null;
 };
 
-export type Sale = SaleSummary & { items: SaleLine[]; discount_requests: Discount[]; reversal_reason: string | null };
+/** A date on which part of an invoice is to be paid. */
+export type Installment = { due_date: string; amount: Dec; outstanding: Dec };
+
+export type Sale = SaleSummary & {
+  items: SaleLine[];
+  discount_requests: Discount[];
+  reversal_reason: string | null;
+  /** What the customer owes for it: a draft with its approved discount, or the invoice total. */
+  payable: Dec;
+  installments: Installment[];
+};
 
 export type PaymentMethod = 'CASH' | 'BANK' | 'MOBILE_MONEY' | 'CHEQUE';
 
@@ -260,6 +264,8 @@ export type OpenInvoice = {
   balance: Dec;
   payment_state: string;
   age_days: number;
+  /** The earliest date with something still unpaid. */
+  next_due: string | null;
 };
 
 export type Statement = { customer_id: string; debt: Dec; invoices: OpenInvoice[] };
@@ -272,8 +278,8 @@ export type ProformaSummary = {
   customer_id: string;
   customer_name: string;
   company_name: string | null;
-  marketer_id: string;
-  marketer_name: string;
+  issued_by: string;
+  issued_by_name: string;
   language: Language;
   issued_at: string;
   valid_until: string;
@@ -286,7 +292,6 @@ export type ProformaSummary = {
 export type ProformaLine = {
   id: string;
   product_id: string;
-  sku: string;
   product_name_en: string;
   product_name_rw: string;
   unit: string;
@@ -315,8 +320,34 @@ export type DebtRow = {
   company_name: string | null;
   phone: string;
   debt: Dec;
+  overdue: Dec;
   open_invoices: number;
   oldest_open: string | null;
+  next_due: string | null;
+};
+
+/** A payment date that is near, today or past. */
+export type DueRow = {
+  sale_id: string;
+  number: string;
+  customer_id: string;
+  customer_name: string;
+  company_name: string | null;
+  phone: string;
+  store_id: string;
+  store_name: string;
+  due_date: string;
+  outstanding: Dec;
+  /** Negative once the date has passed. */
+  days_left: number;
+};
+
+export type SearchHit = {
+  kind: 'sale' | 'proforma' | 'payment' | 'transfer' | 'purchase' | 'expense';
+  id: string;
+  number: string;
+  detail: string | null;
+  amount: Dec | null;
 };
 
 export type ExpenseCategory = { id: string; name_en: string; name_rw: string; is_active: boolean };
@@ -413,7 +444,6 @@ export type PublicProduct = {
   name_en: string;
   name_rw: string;
   description: string | null;
-  brand: string | null;
   unit: string;
   image_key: string | null;
   in_stock: boolean;

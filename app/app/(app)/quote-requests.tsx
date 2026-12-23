@@ -5,11 +5,11 @@ import { Linking, View } from 'react-native';
 import { qs } from '../../src/api/client';
 import { useAction, useApi } from '../../src/api/hooks';
 import type { Page, QuoteRequest } from '../../src/api/types';
-import { useUser } from '../../src/auth/AuthProvider';
 import { dateTime, qty } from '../../src/format';
 import { useI18n } from '../../src/i18n';
 import { space } from '../../src/theme';
-import { ActionError, Badge, KV, ListBody, Pager, Row, Section, Segmented, Sheet, Toolbar } from '../../src/ui/data';
+import { ActionError, Badge, KV, Pager, Row, Segmented, Sheet, TableList, Toolbar } from '../../src/ui/data';
+import { GroupTabs } from '../../src/ui/GroupTabs';
 import { Button, Screen } from '../../src/ui/kit';
 import { RoleGate } from '../../src/ui/SectionStack';
 
@@ -26,25 +26,32 @@ export default function QuoteRequestsScreen() {
   return (
     <RoleGate route="quote-requests">
       <Screen title={q.title}>
-        <Section>
-          <Segmented<Status>
-            label={t.common.status}
-            value={status}
-            options={[
-              { value: 'NEW', label: q.NEW },
-              { value: 'HANDLED', label: q.HANDLED },
-              { value: '', label: t.common.all },
-            ]}
-            onChange={(v) => {
-              setStatus(v);
-              setPage(1);
-            }}
-          />
-        </Section>
-        <ListBody
+        <GroupTabs route="quote-requests" />
+        <Segmented<Status>
+          value={status}
+          options={[
+            { value: 'NEW', label: q.NEW },
+            { value: 'HANDLED', label: q.HANDLED },
+            { value: '', label: t.common.all },
+          ]}
+          onChange={(v) => {
+            setStatus(v);
+            setPage(1);
+          }}
+        />
+        <TableList
           query={list}
           items={list.data?.items}
-          render={(r) => (
+          keyOf={(r) => r.id}
+          onPress={setOpen}
+          columns={[
+            { key: 'name', label: t.sales.customer, flex: 2, cell: (r) => (r.company ? `${r.name} · ${r.company}` : r.name) },
+            { key: 'phone', label: q.phone, flex: 1.2, cell: (r) => r.phone },
+            { key: 'products', label: q.products, right: true, flex: 0.8, cell: (r) => r.items.length },
+            { key: 'received', label: q.received, flex: 1.2, cell: (r) => dateTime(r.created_at) },
+            { key: 'status', label: t.common.status, cell: (r) => <Badge label={q[r.status]} tone={r.status === 'NEW' ? 'info' : 'neutral'} /> },
+          ]}
+          row={(r) => (
             <Row
               key={r.id}
               title={r.company ? `${r.name} · ${r.company}` : r.name}
@@ -66,7 +73,6 @@ function Details({ request: r, onClose }: { request: QuoteRequest; onClose: () =
   const q = t.quoteRequests;
   const handled = useAction<void>('POST', `/quote-requests/${r.id}/handled`);
   const router = useRouter();
-  const user = useUser();
   return (
     <Sheet visible title={r.name} onClose={onClose}>
       <View style={{ gap: space.sm }}>
@@ -86,9 +92,9 @@ function Details({ request: r, onClose }: { request: QuoteRequest; onClose: () =
           {r.email ? <Button variant="secondary" label={q.reply} onPress={() => Linking.openURL(`mailto:${r.email}`)} /> : null}
           {r.proforma_id ? (
             <Button variant="secondary" label={q.openProforma} onPress={() => { onClose(); router.push(`/proformas/${r.proforma_id}`); }} />
-          ) : user.role === 'MARKETER' ? (
+          ) : (
             <Button label={q.toProforma} onPress={() => { onClose(); router.push(`/proformas/new?quote=${r.id}`); }} />
-          ) : null}
+          )}
           {r.status === 'NEW' ? (
             <Button variant="secondary" label={q.markHandled} busy={handled.isPending} onPress={() => handled.mutate(undefined, { onSuccess: onClose })} />
           ) : null}

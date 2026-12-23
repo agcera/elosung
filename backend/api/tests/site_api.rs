@@ -31,16 +31,12 @@ async fn setup(pool: PgPool) -> Fx {
             json!({ "name_en": "Electrical", "name_rw": "Amashanyarazi" }),
         )
         .await;
-    let product = |sku: &str, name: &str, price: &str| {
-        json!({ "category_id": id(&cat.body), "sku": sku, "name_en": name, "name_rw": name,
+    let product = |name: &str, price: &str| {
+        json!({ "category_id": id(&cat.body), "name_en": name, "name_rw": name,
                 "unit": "pc", "min_stock": "0", "price": price })
     };
-    let socket = a
-        .post("/products", &admin, product("s1", "Socket", "3000"))
-        .await;
-    let cable = a
-        .post("/products", &admin, product("c1", "Cable", "1000"))
-        .await;
+    let socket = a.post("/products", &admin, product("Socket", "3000")).await;
+    let cable = a.post("/products", &admin, product("Cable", "1000")).await;
     assert_eq!(cable.status, StatusCode::CREATED, "{:?}", cable.body);
     let supplier = a
         .post(
@@ -53,8 +49,8 @@ async fn setup(pool: PgPool) -> Fx {
         .post(
             "/purchases",
             &admin,
-            json!({ "supplier_id": id(&supplier.body), "purchase_date": "2026-12-01", "arrival_date": "2026-12-03",
-                    "items": [{ "product_id": id(&socket.body), "qty": "5", "unit_cost": "2000", "extra_cost": "0" }] }),
+            json!({ "supplier_id": id(&supplier.body), "purchase_date": "2026-12-01",
+                    "items": [{ "product_id": id(&socket.body), "qty": "5", "unit_cost": "2000" }] }),
         )
         .await;
     assert_eq!(res.status, StatusCode::CREATED, "{:?}", res.body);

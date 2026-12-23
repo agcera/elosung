@@ -191,8 +191,8 @@ impl App {
     }
 
     pub async fn emails_to(&self, to: &str) -> Vec<OutgoingEmail> {
-        // Delivery is spawned; give it a moment to land in the outbox.
-        for _ in 0..50 {
+        // Delivery is spawned and may render a PDF first; wait up to 3 s for it to land in the outbox.
+        for _ in 0..300 {
             let found: Vec<_> = self
                 .outbox
                 .lock()
@@ -247,6 +247,41 @@ pub async fn admin_token(a: &App) -> String {
     let res = a.login(ADMIN_EMAIL, ADMIN_PW).await;
     assert_eq!(res.status, StatusCode::OK, "{:?}", res.body);
     res.body["access_token"].as_str().unwrap().to_string()
+}
+
+pub fn kigali_today() -> chrono::NaiveDate {
+    (chrono::Utc::now() + chrono::Duration::hours(2)).date_naive()
+}
+
+/// One payment date, `days` from today, for the whole `amount`.
+pub fn due_in(days: i64, amount: &str) -> Value {
+    json!([{ "due_date": kigali_today() + chrono::Duration::days(days), "amount": amount }])
+}
+
+/// Posts a draft with nothing paid; the total is due in ten days.
+pub async fn post_on_credit(a: &App, token: &str, sale: &str, key: Option<&str>) -> Res {
+    let total = a.get(&format!("/sales/{sale}"), token).await.body["payable"]
+        .as_str()
+        .unwrap_or("0")
+        .to_string();
+    let headers: Vec<(&str, &str)> = key.map(|k| ("idempotency-key", k)).into_iter().collect();
+    a.call(
+        "POST",
+        &format!("/sales/{sale}/post"),
+        Some(token),
+        Some(json!({ "installments": due_in(10, &total) })),
+        &headers,
+    )
+    .await
+}
+
+/// One payment by a single method; `remaining` is what the customer still owes afterwards.
+pub fn payment(customer: &str, method: &str, amount: &str, remaining: &str) -> Value {
+    json!({
+        "customer_id": customer,
+        "parts": [{ "method": method, "amount": amount }],
+        "installments": if remaining == "0" { json!([]) } else { due_in(10, remaining) },
+    })
 }
 
 /// A real PNG of the given size, filled with one colour.

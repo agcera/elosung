@@ -5,14 +5,17 @@ import type { Category, ExpenseCategory, Store } from '../../src/api/types';
 import { fill, useI18n } from '../../src/i18n';
 import { ActionError, Badge, Check, ListBody, Row, Section, Sheet } from '../../src/ui/data';
 import { localName } from '../../src/ui/form';
+import { GroupTabs } from '../../src/ui/GroupTabs';
 import { Button, Field, Screen } from '../../src/ui/kit';
 import { RoleGate } from '../../src/ui/SectionStack';
+import { StoreName } from '../../src/ui/StoreName';
 
 export default function SetupScreen() {
   const { t } = useI18n();
   return (
     <RoleGate route="setup">
       <Screen title={t.setup.title}>
+        <GroupTabs route="setup" />
         <Stores />
         <Categories kind="product" />
         <Categories kind="expense" />
@@ -33,7 +36,12 @@ function Stores() {
         render={(s) => (
           <Row
             key={s.id}
-            title={`${s.name} (${s.code})`}
+            title={
+              <>
+                <StoreName name={s.name} main={s.store_type === 'MAIN'} />
+                {` (${s.code})`}
+              </>
+            }
             subtitle={[t.setup[s.store_type], s.location, s.phone].filter(Boolean).join(' · ')}
             badge={!s.is_active ? <Badge label={t.common.inactive} /> : null}
             onPress={() => setEditing(s)}
@@ -72,9 +80,7 @@ function StoreSheet({ store, onClose }: { store?: Store; onClose: () => void }) 
   return (
     <Sheet visible title={store ? store.name : t.setup.newStore} onClose={onClose}>
       {!store ? (
-        <>
-          <Field label={t.setup.code} value={f.code} onChangeText={set('code')} autoCapitalize="characters" error={req(f.code)} />
-        </>
+        <Field label={t.setup.code} value={f.code} onChangeText={set('code')} autoCapitalize="characters" error={req(f.code)} />
       ) : null}
       <Field label={t.setup.name} value={f.name} onChangeText={set('name')} error={req(f.name)} />
       <Field label={t.setup.location} value={f.location} onChangeText={set('location')} error={req(f.location)} />

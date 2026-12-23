@@ -20,8 +20,10 @@ const LABELS_TEMPLATE: &str = include_str!("../templates/batch_labels.typ");
 const COMMON_TEMPLATE: &str = include_str!("../templates/common.typ");
 const INVOICE_TEMPLATE: &str = include_str!("../templates/invoice.typ");
 const REPORT_TEMPLATE: &str = include_str!("../templates/report.typ");
+const LOGO: &[u8] = include_bytes!("../assets/logo.png");
 
 pub const COMPANY_NAME: &str = "E,Losung Ltd";
+const COMPANY_TIN: &str = "122607808";
 
 fn engine() -> &'static TypstEngine {
     static ENGINE: OnceLock<TypstEngine> = OnceLock::new();
@@ -34,6 +36,7 @@ fn engine() -> &'static TypstEngine {
                 ("invoice.typ", INVOICE_TEMPLATE),
                 ("report.typ", REPORT_TEMPLATE),
             ])
+            .with_static_file_resolver([("logo.png", LOGO)])
             .search_fonts_with(TypstKitFontOptions::new().include_system_fonts(false))
             .build()
     })
@@ -101,7 +104,6 @@ pub async fn proforma(p: &ProformaDto) -> ApiResult<Vec<u8>> {
         .map(|(i, l)| {
             json!({
                 "no": i + 1,
-                "sku": l.sku,
                 "name": if rw { &l.product_name_rw } else { &l.product_name_en },
                 "unit": l.unit,
                 "qty": qty(l.qty),
@@ -112,6 +114,7 @@ pub async fn proforma(p: &ProformaDto) -> ApiResult<Vec<u8>> {
         .collect();
     let data = json!({
         "company": COMPANY_NAME,
+        "company_tin": COMPANY_TIN,
         "lang": p.summary.language,
         "number": p.summary.number,
         "issued": date(p.summary.issued_at),
@@ -124,7 +127,7 @@ pub async fn proforma(p: &ProformaDto) -> ApiResult<Vec<u8>> {
             "tin": p.customer_tin,
             "location": p.customer_location,
         },
-        "marketer": p.summary.marketer_name,
+        "issuer": p.summary.issued_by_name,
         "notes": p.summary.notes,
         "lines": lines,
         "total": money(p.summary.total),
@@ -147,7 +150,6 @@ pub async fn invoice(
         .map(|(i, l)| {
             json!({
                 "no": i + 1,
-                "sku": l.sku,
                 "name": if rw { &l.product_name_rw } else { &l.product_name_en },
                 "unit": l.unit,
                 "qty": qty(l.qty),
@@ -182,6 +184,11 @@ pub async fn invoice(
         "total": money(m.total),
         "paid": money(m.paid.unwrap_or_default()),
         "balance": money(m.balance.unwrap_or(m.total)),
+        "as_of": date(Utc::now()),
+        "debt": s.installments.iter().filter(|i| !i.outstanding.is_zero()).map(|i| json!({
+            "due": i.due_date.format("%d/%m/%Y").to_string(),
+            "amount": money(i.outstanding),
+        })).collect::<Vec<_>>(),
         "currency": "RWF",
     });
     render("invoice.typ", data).await
@@ -237,8 +244,7 @@ pub async fn report(
 
 #[derive(Serialize)]
 pub struct LabelInput {
-    pub batch_no: String,
-    pub sku: String,
+    pub purchase_number: String,
     pub product_name: String,
     pub received: DateTime<Utc>,
     pub copies: u32,
@@ -258,11 +264,10 @@ fn barcode_svg(value: &str) -> anyhow::Result<String> {
 pub async fn batch_labels(labels: &[LabelInput]) -> ApiResult<Vec<u8>> {
     let mut items = Vec::new();
     for l in labels {
-        let svg = barcode_svg(&l.batch_no)?;
+        let svg = barcode_svg(&l.purchase_number)?;
         for _ in 0..l.copies {
             items.push(json!({
-                "batch_no": l.batch_no,
-                "sku": l.sku,
+                "purchase_number": l.purchase_number,
                 "name": l.product_name,
                 "received": date(l.received),
                 "barcode": svg,
@@ -306,9 +311,27 @@ mod tests {
         assert_eq!(date(t), "01/01/2027");
     }
 
+    #[tokio::test]
+    async fn long_cancelled_proforma_renders() {
+        let line = json!({ "no": 1, "name": "Prise double USB black with a long descriptive product name",
+                           "unit": "pc", "qty": "25", "unit_price": "5,200", "total": "130,000" });
+        let data = json!({
+            "company": COMPANY_NAME, "company_tin": COMPANY_TIN, "lang": "en", "number": "PRO-2026-000697",
+            "issued": "12/01/2026", "valid_until": "11/02/2026", "cancelled": true,
+            "customer": { "name": "Munezero", "company": null, "phone": "0788000000", "tin": null, "location": "Musanze" },
+            "issuer": "Staff", "notes": "Deliver before noon", "lines": vec![line; 45],
+            "total": "5,850,000", "currency": "RWF",
+        });
+        let pdf = render("proforma.typ", data).await.unwrap();
+        assert!(pdf.starts_with(b"%PDF"));
+        if let Ok(dir) = std::env::var("PDF_SAMPLE_DIR") {
+            std::fs::write(format!("{dir}/proforma-long.pdf"), &pdf).unwrap();
+        }
+    }
+
     #[test]
     fn barcode_is_svg() {
-        let svg = barcode_svg("PUR-2026-000001-01").unwrap();
+        let svg = barcode_svg("PUR-2026-000001").unwrap();
         assert!(svg.starts_with("<svg"), "{svg}");
     }
 }

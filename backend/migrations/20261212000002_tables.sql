@@ -100,12 +100,9 @@ CREATE UNIQUE INDEX categories_name_rw_key ON categories (lower(name_rw));
 CREATE TABLE products (
     id              uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     category_id     uuid NOT NULL REFERENCES categories (id) ON DELETE RESTRICT,
-    sku             text NOT NULL CHECK (length(trim(sku)) > 0),
-    barcode         text,
     name_en         text NOT NULL CHECK (length(trim(name_en)) > 0),
     name_rw         text NOT NULL CHECK (length(trim(name_rw)) > 0),
     description     text,
-    brand           text,
     unit            text NOT NULL CHECK (length(trim(unit)) > 0),
     image_key       text,
     min_stock       numeric(18,3) NOT NULL DEFAULT 0 CHECK (min_stock >= 0),
@@ -113,8 +110,7 @@ CREATE TABLE products (
     created_at      timestamptz NOT NULL DEFAULT now(),
     updated_at      timestamptz NOT NULL DEFAULT now()
 );
-CREATE UNIQUE INDEX products_sku_key ON products (upper(sku));
-CREATE UNIQUE INDEX products_barcode_key ON products (barcode) WHERE barcode IS NOT NULL;
+CREATE UNIQUE INDEX products_name_en_key ON products (lower(trim(name_en)));
 CREATE INDEX products_category_idx ON products (category_id);
 
 CREATE TABLE product_prices (
@@ -174,9 +170,7 @@ CREATE TABLE purchases (
     id                   uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     number               text,
     supplier_id          uuid NOT NULL REFERENCES suppliers (id) ON DELETE RESTRICT,
-    supplier_invoice_no  text,
     purchase_date        date NOT NULL,
-    arrival_date         date NOT NULL,
     store_id             uuid NOT NULL REFERENCES stores (id) ON DELETE RESTRICT,
     status               purchase_status NOT NULL DEFAULT 'DRAFT',
     notes                text,
@@ -186,7 +180,6 @@ CREATE TABLE purchases (
     created_at           timestamptz NOT NULL DEFAULT now(),
     updated_at           timestamptz NOT NULL DEFAULT now(),
     CONSTRAINT purchases_number_key UNIQUE (number),
-    CONSTRAINT purchases_arrival_after_purchase CHECK (arrival_date >= purchase_date),
     CONSTRAINT purchases_posted_fields CHECK (
         (status = 'DRAFT') = (posted_at IS NULL AND posted_by IS NULL AND number IS NULL)
     )
@@ -198,15 +191,13 @@ CREATE TABLE batches (
     id                uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     purchase_id       uuid NOT NULL REFERENCES purchases (id) ON DELETE RESTRICT,
     product_id        uuid NOT NULL REFERENCES products (id) ON DELETE RESTRICT,
-    batch_no          text NOT NULL,
     qty_received      numeric(18,3) NOT NULL CHECK (qty_received > 0),
     unit_cost         numeric(20,6) NOT NULL CHECK (unit_cost >= 0),
-    extra_cost        numeric(18,2) NOT NULL DEFAULT 0 CHECK (extra_cost >= 0),
-    landed_unit_cost  numeric(20,6) GENERATED ALWAYS AS (unit_cost + extra_cost / qty_received) STORED,
+    extra_unit_cost   numeric(20,6) NOT NULL DEFAULT 0 CHECK (extra_unit_cost >= 0),
+    landed_unit_cost  numeric(20,6) GENERATED ALWAYS AS (unit_cost + extra_unit_cost) STORED,
     created_at        timestamptz NOT NULL DEFAULT now(),
-    CONSTRAINT batches_batch_no_key UNIQUE (batch_no)
+    CONSTRAINT batches_purchase_product_key UNIQUE (purchase_id, product_id)
 );
-CREATE INDEX batches_purchase_idx ON batches (purchase_id);
 CREATE INDEX batches_product_idx ON batches (product_id);
 
 CREATE TABLE store_stock (
@@ -299,7 +290,7 @@ CREATE TABLE proformas (
     id            uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     number        text NOT NULL,
     customer_id   uuid NOT NULL REFERENCES customers (id) ON DELETE RESTRICT,
-    marketer_id   uuid NOT NULL REFERENCES users (id) ON DELETE RESTRICT,
+    issued_by     uuid NOT NULL REFERENCES users (id) ON DELETE RESTRICT,
     language      app_language NOT NULL DEFAULT 'en',
     issued_at     timestamptz NOT NULL DEFAULT now(),
     valid_until   timestamptz NOT NULL,
@@ -311,7 +302,7 @@ CREATE TABLE proformas (
     CONSTRAINT proformas_cancel_fields CHECK ((cancelled_at IS NULL) = (cancelled_by IS NULL))
 );
 CREATE INDEX proformas_customer_idx ON proformas (customer_id);
-CREATE INDEX proformas_marketer_idx ON proformas (marketer_id);
+CREATE INDEX proformas_issued_by_idx ON proformas (issued_by);
 CREATE INDEX proformas_issued_idx ON proformas (issued_at);
 
 CREATE TABLE proforma_items (

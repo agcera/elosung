@@ -437,7 +437,6 @@ pub struct PublicProduct {
     pub name_en: String,
     pub name_rw: String,
     pub description: Option<String>,
-    pub brand: Option<String>,
     pub unit: String,
     pub image_key: Option<String>,
     pub in_stock: bool,
@@ -482,7 +481,7 @@ async fn public_products(
           JOIN categories c ON c.id = p.category_id";
     let filter = "WHERE p.is_active AND c.is_active
            AND ($1::text IS NULL OR lower(p.name_en) LIKE $1 OR lower(p.name_rw) LIKE $1
-                OR lower(coalesce(p.brand, '')) LIKE $1 OR lower(coalesce(p.description, '')) LIKE $1)
+                OR lower(coalesce(p.description, '')) LIKE $1)
            AND ($2::uuid IS NULL OR p.category_id = $2)";
     let total: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT count(*) {from} {filter}"
@@ -493,7 +492,7 @@ async fn public_products(
     .await?;
     let items = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT p.id, p.category_id, c.name_en AS category_en, c.name_rw AS category_rw,
-                p.name_en, p.name_rw, p.description, p.brand, p.unit, p.image_key,
+                p.name_en, p.name_rw, p.description, p.unit, p.image_key,
                 coalesce(a.quantity, 0) > 0 AS in_stock,
                 CASE WHEN $3 THEN cp.price END AS price
            {from}

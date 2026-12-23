@@ -9,14 +9,15 @@ use axum::{
     body::Body,
     http::{Request, StatusCode, header},
 };
-use chrono::{Duration, Local};
+use chrono::{Duration, Local, NaiveDate, Utc};
 use http_body_util::BodyExt;
+use rust_decimal::Decimal;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tower::ServiceExt;
 use uuid::Uuid;
 
-use crate::{AppState, Limits, db, email::Mailer, routes, site, users};
+use crate::{AppState, Limits, db, debts, email::Mailer, routes, site, users};
 
 /// Company data for the prod seed, from `backend/seeds/company.json`.
 #[derive(Deserialize)]
@@ -207,6 +208,40 @@ impl Api {
             .with_context(|| format!("POST {path}: no id in {res}"))
     }
 
+    /// Records a payment by `method`; whatever the customer still owes is due in `due_days`.
+    async fn pay(
+        &self,
+        token: &str,
+        key: &str,
+        customer: &str,
+        part: Value,
+        due_days: i64,
+    ) -> Result<Value> {
+        let (_, statement) = self
+            .call(
+                "GET",
+                &format!("/customers/{customer}/statement"),
+                Some(token),
+                None,
+                &[],
+            )
+            .await?;
+        let remaining = decimal(&statement["debt"])? - decimal(&part["amount"])?;
+        let installments = if remaining.is_zero() {
+            json!([])
+        } else {
+            json!([{ "due_date": due_in(due_days), "amount": remaining }])
+        };
+        self.send(
+            "POST",
+            "/payments",
+            Some(token),
+            json!({ "customer_id": customer, "parts": [part], "installments": installments }),
+            &[("idempotency-key", key)],
+        )
+        .await
+    }
+
     async fn activate(&self, link: &str, password: &str) -> Result<()> {
         let token = link
             .split("token=")
@@ -267,7 +302,18 @@ impl Api {
     }
 }
 
-/// sku, name (en), name (rw), unit, price, min stock, brand.
+fn decimal(v: &Value) -> Result<Decimal> {
+    v.as_str()
+        .with_context(|| format!("expected an amount, got {v}"))?
+        .parse()
+        .context("amount")
+}
+
+fn due_in(days: i64) -> NaiveDate {
+    debts::kigali_date(Utc::now()) + Duration::days(days)
+}
+
+/// Key used below, name (en), name (rw), unit, price, min stock.
 type ProductRow = (
     &'static str,
     &'static str,
@@ -275,9 +321,8 @@ type ProductRow = (
     &'static str,
     &'static str,
     &'static str,
-    &'static str,
 );
-/// Manager token, store, customer index, items (sku, qty), post it.
+/// Manager token, store, customer index, items (product key, qty), post it.
 type SaleRow<'a> = (
     &'a String,
     &'a String,
@@ -351,7 +396,16 @@ pub async fn dev(
         )
         .await?;
 
-    // Catalogue: (category en, rw, [(sku, en, rw, unit, price, min stock, brand)]).
+    let remera = api
+        .id(
+            "/stores",
+            t,
+            json!({ "code": "REM", "name": "Kigali Remera", "location": "Remera, Kigali",
+                    "phone": "+250 788 100 400", "store_type": "BRANCH" }),
+        )
+        .await?;
+
+    // Catalogue: (category en, rw, products).
     let catalogue: &[(&str, &str, &[ProductRow])] = &[
         (
             "Electrical",
@@ -364,7 +418,6 @@ pub async fn dev(
                     "pc",
                     "3500",
                     "10",
-                    "Legrand",
                 ),
                 (
                     "EL-SWITCH",
@@ -373,7 +426,6 @@ pub async fn dev(
                     "pc",
                     "2500",
                     "10",
-                    "Legrand",
                 ),
                 (
                     "EL-CABLE25",
@@ -382,7 +434,6 @@ pub async fn dev(
                     "m",
                     "900",
                     "100",
-                    "Nexans",
                 ),
                 (
                     "EL-BULB9",
@@ -391,7 +442,6 @@ pub async fn dev(
                     "pc",
                     "2000",
                     "20",
-                    "Philips",
                 ),
             ],
         ),
@@ -406,7 +456,6 @@ pub async fn dev(
                     "m",
                     "1200",
                     "50",
-                    "Ameki",
                 ),
                 (
                     "PL-TAP",
@@ -415,7 +464,6 @@ pub async fn dev(
                     "pc",
                     "18000",
                     "3",
-                    "Grohe",
                 ),
                 (
                     "PL-ELBOW",
@@ -424,7 +472,6 @@ pub async fn dev(
                     "pc",
                     "400",
                     "30",
-                    "Ameki",
                 ),
             ],
         ),
@@ -439,7 +486,6 @@ pub async fn dev(
                     "bag",
                     "14500",
                     "20",
-                    "Cimerwa",
                 ),
                 (
                     "BD-NAILS",
@@ -448,7 +494,6 @@ pub async fn dev(
                     "kg",
                     "2800",
                     "15",
-                    "",
                 ),
                 (
                     "BD-PAINT",
@@ -457,7 +502,6 @@ pub async fn dev(
                     "pc",
                     "65000",
                     "2",
-                    "Ameki Color",
                 ),
             ],
         ),
@@ -471,23 +515,22 @@ pub async fn dev(
                 json!({ "name_en": cat_en, "name_rw": cat_rw }),
             )
             .await?;
-        for (sku, en, rw, unit, price, min, brand) in *items {
+        for (key, en, rw, unit, price, min) in *items {
             let id = api
                 .id(
                     "/products",
                     t,
-                    json!({ "category_id": category, "sku": sku, "name_en": en, "name_rw": rw,
-                            "unit": unit, "price": price, "min_stock": min,
-                            "brand": (!brand.is_empty()).then_some(brand) }),
+                    json!({ "category_id": category, "name_en": en, "name_rw": rw,
+                            "unit": unit, "price": price, "min_stock": min }),
                 )
                 .await?;
-            products.push((sku.to_string(), id));
+            products.push((key.to_string(), id));
         }
     }
-    let p = |sku: &str| {
+    let p = |key: &str| {
         products
             .iter()
-            .find(|(s, _)| s == sku)
+            .find(|(k, _)| k == key)
             .map(|(_, id)| id.clone())
             .unwrap_or_default()
     };
@@ -546,16 +589,14 @@ pub async fn dev(
     for (i, (supplier, days_ago, items)) in purchases.iter().enumerate() {
         let items: Vec<Value> = items
             .iter()
-            .map(|(sku, qty, cost)| json!({ "product_id": p(sku), "qty": qty, "unit_cost": cost, "extra_cost": "0" }))
+            .map(|(key, qty, cost)| json!({ "product_id": p(key), "qty": qty, "unit_cost": cost }))
             .collect();
         let id = api
             .id(
                 "/purchases",
                 t,
                 json!({ "supplier_id": supplier_ids[*supplier],
-                        "supplier_invoice_no": format!("INV-{}", 4100 + i),
-                        "purchase_date": day(*days_ago + 1), "arrival_date": day(*days_ago),
-                        "items": items }),
+                        "purchase_date": day(*days_ago), "items": items }),
             )
             .await?;
         if i == 0 {
@@ -584,10 +625,21 @@ pub async fn dev(
                 ("PL-ELBOW", "100"),
             ],
         ),
+        (
+            &remera,
+            vec![
+                ("BD-CEMENT", "80"),
+                ("BD-NAILS", "30"),
+                ("BD-PAINT", "6"),
+                ("EL-CABLE25", "300"),
+                ("EL-SOCK", "40"),
+                ("EL-SWITCH", "40"),
+            ],
+        ),
     ] {
         let items: Vec<Value> = items
             .iter()
-            .map(|(sku, qty)| json!({ "product_id": p(sku), "qty": qty }))
+            .map(|(key, qty)| json!({ "product_id": p(key), "qty": qty }))
             .collect();
         api.post(
             "/transfers",
@@ -602,8 +654,8 @@ pub async fn dev(
         (
             "STORE_MANAGER",
             "Grace Uwimana",
-            "manager.main@example.test",
-            Some(&main),
+            "manager.remera@example.test",
+            Some(&remera),
         ),
         (
             "STORE_MANAGER",
@@ -635,7 +687,8 @@ pub async fn dev(
         tokens.push(api.activated(email, password).await?);
         accounts.push((format!("{name} ({role})"), email.to_string()));
     }
-    let (mgr_main, mgr_mus, mgr_huye, marketer) = (&tokens[0], &tokens[1], &tokens[2], &tokens[3]);
+    let (mgr_remera, mgr_mus, mgr_huye, marketer) =
+        (&tokens[0], &tokens[1], &tokens[2], &tokens[3]);
 
     let customers = [
         (
@@ -664,7 +717,7 @@ pub async fn dev(
         customer_ids.push(
             api.id(
                 "/customers",
-                mgr_main,
+                mgr_remera,
                 json!({ "full_name": name, "company_name": company, "phone": phone, "email": email }),
             )
             .await?,
@@ -672,7 +725,7 @@ pub async fn dev(
     }
     api.post(
         &format!("/customers/{}/invite", customer_ids[0]),
-        mgr_main,
+        mgr_remera,
         json!({}),
     )
     .await?;
@@ -690,15 +743,15 @@ pub async fn dev(
     // Sales: (manager token, store, customer index, items, post?).
     let sales: [SaleRow; 7] = [
         (
-            mgr_main,
-            &main,
+            mgr_remera,
+            &remera,
             0,
             vec![("BD-CEMENT", "40"), ("BD-NAILS", "10")],
             true,
         ),
         (
-            mgr_main,
-            &main,
+            mgr_remera,
+            &remera,
             1,
             vec![
                 ("EL-CABLE25", "200"),
@@ -729,28 +782,29 @@ pub async fn dev(
             true,
         ),
         (mgr_huye, &huye, 0, vec![("BD-CEMENT", "10")], true),
-        (mgr_main, &main, 2, vec![("BD-PAINT", "2")], false),
+        (mgr_remera, &remera, 2, vec![("BD-PAINT", "2")], false),
     ];
     let mut posted = Vec::new();
     for (tok, store, customer, items, post) in sales {
         let items: Vec<Value> = items
             .iter()
-            .map(|(sku, qty)| json!({ "product_id": p(sku), "qty": qty }))
+            .map(|(key, qty)| json!({ "product_id": p(key), "qty": qty }))
             .collect();
-        let sale = api
-            .id(
+        let draft = api
+            .post(
                 "/sales",
                 tok,
                 json!({ "customer_id": customer_ids[customer], "store_id": store, "items": items }),
             )
             .await?;
+        let sale = draft["id"].as_str().context("sale id")?.to_string();
         if post {
             let k = next_key();
             api.send(
                 "POST",
                 &format!("/sales/{sale}/post"),
                 Some(tok),
-                json!({ "batches_confirmed": true }),
+                json!({ "installments": [{ "due_date": due_in(14), "amount": draft["total"] }] }),
                 &[("idempotency-key", &k)],
             )
             .await?;
@@ -773,34 +827,23 @@ pub async fn dev(
     .await?;
 
     // Payments: full, partial, and one bounced cheque reversed.
-    for (tok, customer, amount, method, reference) in [
-        (mgr_main, 0, "300000", "BANK", Some("BK-88213")),
-        (mgr_main, 1, "150000", "MOBILE_MONEY", Some("MM-55120")),
-        (mgr_mus, 3, "200000", "CASH", None),
-        (mgr_huye, 4, "42000", "CASH", None),
+    for (tok, customer, amount, method, reference, due_days) in [
+        (mgr_remera, 0, "300000", "BANK", Some("BK-88213"), 2),
+        (mgr_remera, 1, "150000", "MOBILE_MONEY", Some("MM-55120"), 0),
+        (mgr_mus, 3, "200000", "CASH", None, 21),
+        (mgr_huye, 4, "42000", "CASH", None, 30),
     ] {
-        let k = next_key();
-        api.send(
-            "POST",
-            "/payments",
-            Some(tok),
-            json!({ "customer_id": customer_ids[customer], "amount": amount, "method": method,
-                    "external_ref": reference }),
-            &[("idempotency-key", &k)],
-        )
-        .await?;
+        let part = json!({ "method": method, "amount": amount, "external_ref": reference });
+        api.pay(tok, &next_key(), &customer_ids[customer], part, due_days)
+            .await?;
     }
-    let k = next_key();
+    let part = json!({ "method": "CASH", "amount": "20000" });
     let bounced = api
-        .send(
-            "POST",
-            "/payments",
-            Some(mgr_mus),
-            json!({ "customer_id": customer_ids[2], "amount": "20000", "method": "CASH" }),
-            &[("idempotency-key", &k)],
-        )
+        .pay(mgr_mus, &next_key(), &customer_ids[2], part, 14)
         .await?;
-    let bounced = bounced["id"].as_str().context("payment id")?;
+    let bounced = bounced["payments"][0]["id"]
+        .as_str()
+        .context("payment id")?;
     api.post(
         &format!("/payments/{bounced}/reverse"),
         t,
@@ -817,7 +860,7 @@ pub async fn dev(
     ] {
         let items: Vec<Value> = items
             .iter()
-            .map(|(sku, qty)| json!({ "product_id": p(sku), "qty": qty }))
+            .map(|(key, qty)| json!({ "product_id": p(key), "qty": qty }))
             .collect();
         api.post(
             "/proformas",
@@ -842,8 +885,8 @@ pub async fn dev(
         )
         .await?;
     for (tok, category, amount, description) in [
-        (mgr_main, &fuel, "25000", "Delivery to Gisozi site"),
-        (mgr_main, &rent, "450000", "Shop rent, this month"),
+        (mgr_remera, &fuel, "25000", "Delivery to Gisozi site"),
+        (mgr_remera, &rent, "450000", "Shop rent, this month"),
         (mgr_mus, &fuel, "18000", "Pickup from Kigali"),
         (mgr_huye, &rent, "250000", "Shop rent, this month"),
     ] {
@@ -877,7 +920,7 @@ pub async fn dev(
     ] {
         let items: Vec<Value> = items
             .iter()
-            .map(|(sku, qty)| json!({ "product_id": p(sku), "qty": qty }))
+            .map(|(key, qty)| json!({ "product_id": p(key), "qty": qty }))
             .collect();
         api.send(
             "POST",

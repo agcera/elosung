@@ -10,25 +10,29 @@ import { moneyShort, qtyShort } from '../../src/format';
 import { useI18n } from '../../src/i18n';
 import { color, font, radius, space, type } from '../../src/theme';
 import { ActionError, ErrorRetry, Section, Segmented, Toolbar } from '../../src/ui/data';
-import { DateRange, monthStart, rangeOk, StoreSelect, today } from '../../src/ui/form';
-import { Button, Screen } from '../../src/ui/kit';
+import { DateField, isDate, monthStart, rangeOk, SelectField, StoreSelect, today, useStores } from '../../src/ui/form';
+import { Button, FieldRow, Screen } from '../../src/ui/kit';
+import { useLayoutKind } from '../../src/ui/layout';
 import { RoleGate } from '../../src/ui/SectionStack';
 
-type Kind = 'sales' | 'profit' | 'expenses' | 'payments' | 'stock' | 'debts' | 'purchases' | 'proformas' | 'marketing' | 'stores';
-type Group = 'day' | 'product' | 'store' | 'customer' | 'seller' | 'supplier' | 'marketer' | 'status';
+type Kind = 'business' | 'sales' | 'profit' | 'expenses' | 'payments' | 'stock' | 'debts' | 'purchases' | 'proformas' | 'marketing';
+type Group = 'day' | 'product' | 'store' | 'customer' | 'seller' | 'category' | 'method' | 'supplier' | 'issuer' | 'status';
 
-/** Mirrors the API: which reports take a period, a store, and which groupings. */
-const SPEC: Record<Kind, { period: boolean; store: boolean; groups: Group[]; adminOnly?: boolean }> = {
-  sales: { period: true, store: true, groups: ['day', 'product', 'store', 'customer', 'seller'] },
-  profit: { period: true, store: true, groups: ['store', 'day', 'product'], adminOnly: true },
-  expenses: { period: true, store: true, groups: [] },
-  payments: { period: true, store: true, groups: [] },
-  stock: { period: false, store: true, groups: [] },
-  debts: { period: false, store: false, groups: [] },
-  purchases: { period: true, store: false, groups: ['supplier', 'product', 'day'], adminOnly: true },
-  proformas: { period: true, store: false, groups: ['marketer', 'status', 'customer'], adminOnly: true },
-  marketing: { period: true, store: false, groups: [], adminOnly: true },
-  stores: { period: true, store: false, groups: [], adminOnly: true },
+/**
+ * Mirrors the API: which groupings a report has, which of them cover a period (all by default;
+ * the others are as of today), and whether it takes a store.
+ */
+const SPEC: Record<Kind, { groups: Group[]; period?: Group[]; store?: boolean; adminOnly?: boolean }> = {
+  business: { store: true, groups: ['store', 'day'], adminOnly: true },
+  sales: { store: true, groups: ['day', 'product', 'store', 'customer', 'seller'] },
+  profit: { store: true, groups: ['store', 'day', 'product'], adminOnly: true },
+  expenses: { store: true, groups: ['category', 'day', 'store'] },
+  payments: { store: true, groups: ['method', 'day', 'store', 'customer'] },
+  stock: { store: true, groups: ['product', 'day'], period: ['day'] },
+  debts: { groups: ['customer', 'day', 'store'], period: [] },
+  purchases: { groups: ['supplier', 'product', 'day'], adminOnly: true },
+  proformas: { groups: ['issuer', 'day', 'status', 'customer'], adminOnly: true },
+  marketing: { groups: ['issuer', 'day'], adminOnly: true },
 };
 
 export default function ReportsScreen() {
@@ -36,33 +40,35 @@ export default function ReportsScreen() {
   const user = useUser();
   const admin = user.role === 'ADMIN';
   const kinds = (Object.keys(SPEC) as Kind[]).filter((k) => admin || !SPEC[k].adminOnly);
-  const [kind, setKind] = useState<Kind>('sales');
+  const [kind, setKind] = useState<Kind>(admin ? 'business' : 'sales');
   const [from, setFrom] = useState(monthStart());
   const [to, setTo] = useState(today());
   const [store, setStore] = useState('');
-  const [group, setGroup] = useState<Group>('day');
+  const [group, setGroup] = useState<Group>(SPEC[kind].groups[0]);
   const [shown, setShown] = useState<string | null>(null);
   const [fileErr, setFileErr] = useState<unknown>(null);
   const [busy, setBusy] = useState<'xlsx' | 'pdf' | null>(null);
+  const KindPicker = useLayoutKind() === 'phone' ? SelectField<Kind> : Segmented<Kind>;
   const spec = SPEC[kind];
+  const period = (spec.period ?? spec.groups).includes(group);
 
   const params = (format?: 'xlsx' | 'pdf') =>
     qs({
-      from: spec.period ? from : undefined,
-      to: spec.period ? to : undefined,
+      from: period ? from : undefined,
+      to: period ? to : undefined,
       store_id: spec.store && admin ? store : undefined,
-      group_by: spec.groups.length ? (spec.groups.includes(group) ? group : spec.groups[0]) : undefined,
+      group_by: group,
       format,
       lang: format ? lang : undefined,
     });
-  const valid = !spec.period || rangeOk(from, to);
+  const valid = !period || rangeOk(from, to);
   const report = useApi<ReportData>(shown);
 
   const download = async (format: 'xlsx' | 'pdf') => {
     setFileErr(null);
     setBusy(format);
     try {
-      await saveFile(`/reports/${kind}${params(format)}`, `${kind}-${spec.period ? `${from}_${to}` : today()}.${format}`);
+      await saveFile(`/reports/${kind}${params(format)}`, `${kind}-${group}-${period ? `${from}_${to}` : today()}.${format}`);
     } catch (e) {
       setFileErr(e);
     } finally {
@@ -74,29 +80,22 @@ export default function ReportsScreen() {
     <RoleGate route="reports">
       <Screen title={t.reports.title}>
         <Section>
-          <Segmented
+          <KindPicker
             label={t.reports.report}
             value={kind}
             options={kinds.map((k) => ({ value: k, label: t.reports.kinds[k] }))}
             onChange={(k) => {
               setKind(k);
+              setGroup(SPEC[k].groups.includes(group) ? group : SPEC[k].groups[0]);
               setShown(null);
             }}
           />
-          {spec.period ? (
-            <>
-              <DateRange from={from} to={to} onFrom={setFrom} onTo={setTo} />
-            </>
-          ) : null}
-          {spec.store && admin ? <StoreSelect allowAll value={store} onChange={setStore} /> : null}
-          {spec.groups.length ? (
-            <Segmented
-              label={t.reports.groupBy}
-              value={spec.groups.includes(group) ? group : spec.groups[0]}
-              options={spec.groups.map((g) => ({ value: g, label: t.reports.groups[g] }))}
-              onChange={setGroup}
-            />
-          ) : null}
+          <FieldRow min={140}>
+            <SelectField label={t.reports.groupBy} value={group} options={spec.groups.map((g) => ({ value: g, label: t.reports.groups[g] }))} onChange={setGroup} />
+            {period ? <DateField label={t.common.from} value={from} onChange={setFrom} max={isDate(to) ? to : today()} /> : null}
+            {period ? <DateField label={t.common.to} value={to} onChange={setTo} min={isDate(from) ? from : undefined} max={today()} /> : null}
+            {spec.store && admin ? <StoreSelect allowAll value={store} onChange={setStore} /> : null}
+          </FieldRow>
           <Toolbar>
             <Button label={t.reports.run} disabled={!valid} onPress={() => setShown(`/reports/${kind}${params()}`)} />
             <Button variant="secondary" label={t.common.downloadXlsx} disabled={!valid} busy={busy === 'xlsx'} onPress={() => download('xlsx')} />
@@ -127,9 +126,14 @@ function cell(col: ReportColumn, v: string | number | null | undefined): string 
 
 function ReportTable({ data }: { data: ReportData }) {
   const { t, lang } = useI18n();
+  const mainStore = useStores().data?.find((s) => s.store_type === 'MAIN')?.name;
+  const [room, setRoom] = useState(0);
   if (!data.rows.length) return <Text style={[type.body, { color: color.muted }]}>{t.reports.noRows}</Text>;
   const right = (c: ReportColumn) => c.kind !== 'text';
-  const width = (c: ReportColumn) => (c.kind === 'text' ? 180 : 120);
+  const least = (c: ReportColumn) => (c.kind === 'text' ? 150 : 92);
+  const total = data.columns.reduce((sum, c) => sum + least(c), 0);
+  // Spare room is shared out, so a narrow report still fills the card.
+  const width = (c: ReportColumn) => least(c) * Math.max(1, room / total);
   const line = (key: string, values: Record<string, string | number | null>, bold = false) => (
     <View key={key} style={{ flexDirection: 'row', borderBottomWidth: 1, borderBottomColor: color.border }}>
       {data.columns.map((c) => (
@@ -140,7 +144,7 @@ function ReportTable({ data }: { data: ReportData }) {
             {
               width: width(c),
               padding: space.sm,
-              color: color.ink,
+              color: c.key === 'store' && values[c.key] === mainStore ? color.mainStore : color.ink,
               textAlign: right(c) ? 'right' : 'left',
               fontFamily: bold ? font.bold : font.body,
               fontVariant: ['tabular-nums'],
@@ -153,18 +157,23 @@ function ReportTable({ data }: { data: ReportData }) {
     </View>
   );
   return (
-    <ScrollView horizontal style={{ borderWidth: 1, borderColor: color.border, borderRadius: radius.md, backgroundColor: color.surface }}>
-      <View>
-        <View style={{ flexDirection: 'row', backgroundColor: color.brandTint }}>
-          {data.columns.map((c) => (
-            <Text key={c.key} style={[type.label, { width: width(c), padding: space.sm, color: color.brandDark, textAlign: right(c) ? 'right' : 'left' }]}>
-              {lang === 'rw' ? c.label_rw : c.label_en}
-            </Text>
-          ))}
-        </View>
-        {data.rows.map((r, i) => line(String(i), r))}
-        {line('totals', { ...data.totals, [data.columns[0].key]: data.totals[data.columns[0].key] ?? t.common.total }, true)}
+    <View style={{ gap: space.sm }}>
+      {room > 0 && total > room ? <Text style={[type.small, { color: color.muted }]}>{t.reports.scroll}</Text> : null}
+      <View style={{ borderWidth: 1, borderColor: color.border, borderRadius: radius.md, overflow: 'hidden', backgroundColor: color.surface }}>
+        <ScrollView horizontal onLayout={(e) => setRoom(Math.floor(e.nativeEvent.layout.width))}>
+          <View>
+            <View style={{ flexDirection: 'row', alignItems: 'flex-end', backgroundColor: color.brandTint }}>
+              {data.columns.map((c) => (
+                <Text key={c.key} style={[type.label, { width: width(c), padding: space.sm, color: color.brandDark, textAlign: right(c) ? 'right' : 'left' }]}>
+                  {lang === 'rw' ? c.label_rw : c.label_en}
+                </Text>
+              ))}
+            </View>
+            {data.rows.map((r, i) => line(String(i), r))}
+            {line('totals', { ...data.totals, [data.columns[0].key]: data.totals[data.columns[0].key] ?? t.common.total }, true)}
+          </View>
+        </ScrollView>
       </View>
-    </ScrollView>
+    </View>
   );
 }

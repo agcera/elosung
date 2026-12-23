@@ -47,17 +47,12 @@ async fn setup(pool: &PgPool) -> Fx {
     )
     .await;
     let category = id(c, "INSERT INTO categories (name_en,name_rw) VALUES ('Electrical','Amashanyarazi') RETURNING id").await;
-    let product: Uuid = sqlx::query_scalar(
-        "INSERT INTO products (category_id,sku,name_en,name_rw,unit) VALUES ($1,'SOCK-1','Socket','Soketi','pc') RETURNING id",
+    let (product, price): (Uuid, Uuid) = sqlx::query_as(
+        "WITH p AS (INSERT INTO products (category_id,name_en,name_rw,unit) VALUES ($1,'Socket','Soketi','pc') RETURNING id)
+         INSERT INTO product_prices (product_id,price,valid_from,set_by)
+         SELECT id,3000,now() - interval '1 day',$2 FROM p RETURNING product_id, id",
     )
     .bind(category)
-    .fetch_one(&mut *c)
-    .await
-    .unwrap();
-    let price: Uuid = sqlx::query_scalar(
-        "INSERT INTO product_prices (product_id,price,valid_from,set_by) VALUES ($1,3000,now() - interval '1 day',$2) RETURNING id",
-    )
-    .bind(product)
     .bind(admin)
     .fetch_one(&mut *c)
     .await
@@ -104,11 +99,11 @@ fn err_text(e: sqlx::Error) -> String {
 }
 
 /// Posts a purchase of one batch into the main store and returns the batch id.
-async fn receive(pool: &PgPool, fx: &Fx, batch_no: &str, qty: i64, cost: i64) -> Uuid {
+async fn receive(pool: &PgPool, fx: &Fx, qty: i64, cost: i64) -> Uuid {
     let mut tx = pool.begin().await.unwrap();
     let purchase: Uuid = sqlx::query_scalar(
-        "INSERT INTO purchases (supplier_id,purchase_date,arrival_date,store_id,created_by)
-         VALUES ($1,current_date,current_date,$2,$3) RETURNING id",
+        "INSERT INTO purchases (supplier_id,purchase_date,store_id,created_by)
+         VALUES ($1,current_date,$2,$3) RETURNING id",
     )
     .bind(fx.supplier)
     .bind(fx.main)
@@ -117,9 +112,9 @@ async fn receive(pool: &PgPool, fx: &Fx, batch_no: &str, qty: i64, cost: i64) ->
     .await
     .unwrap();
     let batch: Uuid = sqlx::query_scalar(
-        "INSERT INTO batches (purchase_id,product_id,batch_no,qty_received,unit_cost) VALUES ($1,$2,$3,$4,$5) RETURNING id",
+        "INSERT INTO batches (purchase_id,product_id,qty_received,unit_cost) VALUES ($1,$2,$3,$4) RETURNING id",
     )
-    .bind(purchase).bind(fx.product).bind(batch_no).bind(d(qty)).bind(d(cost))
+    .bind(purchase).bind(fx.product).bind(d(qty)).bind(d(cost))
     .fetch_one(&mut *tx).await.unwrap();
     movement(
         &mut tx, fx.main, batch, "RECEIPT", qty, "PURCHASE", purchase, fx.admin,
@@ -129,6 +124,15 @@ async fn receive(pool: &PgPool, fx: &Fx, batch_no: &str, qty: i64, cost: i64) ->
     sqlx::query("UPDATE purchases SET status='POSTED', posted_by=$2, posted_at=now(), number=next_document_number('PUR') WHERE id=$1")
         .bind(purchase).bind(fx.admin).execute(&mut *tx).await.unwrap();
     tx.commit().await.unwrap();
+    batch
+}
+
+/// Receives a batch and moves all of it to the first branch, where it can be sold.
+async fn receive_at_branch(pool: &PgPool, fx: &Fx, qty: i64, cost: i64) -> Uuid {
+    let batch = receive(pool, fx, qty, cost).await;
+    transfer(pool, fx, fx.main, fx.branch, batch, qty)
+        .await
+        .unwrap();
     batch
 }
 
@@ -260,6 +264,15 @@ async fn post_sale(
         .map_err(err_text)?;
     sqlx::query("UPDATE sales SET status='POSTED', number=next_document_number('INV'), posted_at=now() WHERE id=$1")
         .bind(sale).execute(&mut *tx).await.map_err(err_text)?;
+    sqlx::query(
+        "INSERT INTO debt_installments (sale_id, due_date, amount, created_by)
+         SELECT id, '2099-01-01', total, $2 FROM sales WHERE id = $1",
+    )
+    .bind(sale)
+    .bind(actor)
+    .execute(&mut *tx)
+    .await
+    .map_err(err_text)?;
     tx.commit().await.map_err(err_text)
 }
 
@@ -276,7 +289,7 @@ async fn record_payment(
          VALUES (next_document_number('PAY'),$1,$2,$3,'CASH',now(),$4) RETURNING id",
     )
     .bind(customer)
-    .bind(fx.main)
+    .bind(fx.branch)
     .bind(d(amount))
     .bind(fx.admin)
     .fetch_one(&mut *tx)
@@ -302,7 +315,7 @@ async fn record_payment(
 #[sqlx::test(migrator = "elosung_api::MIGRATOR")]
 async fn receipt_credits_main_store_and_sets_balance(pool: PgPool) {
     let fx = setup(&pool).await;
-    let batch = receive(&pool, &fx, "B-1", 100, 2000).await;
+    let batch = receive(&pool, &fx, 100, 2000).await;
     assert_eq!(stock(&pool, fx.main, batch).await, d(100));
     let balance: Decimal =
         sqlx::query_scalar("SELECT balance_after FROM stock_movements WHERE batch_id=$1")
@@ -316,7 +329,7 @@ async fn receipt_credits_main_store_and_sets_balance(pool: PgPool) {
 #[sqlx::test(migrator = "elosung_api::MIGRATOR")]
 async fn store_stock_cannot_be_edited_directly(pool: PgPool) {
     let fx = setup(&pool).await;
-    let batch = receive(&pool, &fx, "B-1", 10, 2000).await;
+    let batch = receive(&pool, &fx, 10, 2000).await;
     let e = sqlx::query("UPDATE store_stock SET quantity = 999 WHERE batch_id=$1")
         .bind(batch)
         .execute(&pool)
@@ -328,7 +341,7 @@ async fn store_stock_cannot_be_edited_directly(pool: PgPool) {
 #[sqlx::test(migrator = "elosung_api::MIGRATOR")]
 async fn ledger_is_append_only(pool: PgPool) {
     let fx = setup(&pool).await;
-    receive(&pool, &fx, "B-1", 10, 2000).await;
+    receive(&pool, &fx, 10, 2000).await;
     let e = sqlx::query("DELETE FROM stock_movements")
         .execute(&pool)
         .await
@@ -341,11 +354,11 @@ async fn draft_purchase_cannot_hold_stock_at_commit(pool: PgPool) {
     let fx = setup(&pool).await;
     let mut tx = pool.begin().await.unwrap();
     let purchase: Uuid = sqlx::query_scalar(
-        "INSERT INTO purchases (supplier_id,purchase_date,arrival_date,store_id,created_by) VALUES ($1,current_date,current_date,$2,$3) RETURNING id",
+        "INSERT INTO purchases (supplier_id,purchase_date,store_id,created_by) VALUES ($1,current_date,$2,$3) RETURNING id",
     )
     .bind(fx.supplier).bind(fx.main).bind(fx.admin).fetch_one(&mut *tx).await.unwrap();
     let batch: Uuid = sqlx::query_scalar(
-        "INSERT INTO batches (purchase_id,product_id,batch_no,qty_received,unit_cost) VALUES ($1,$2,'B-X',10,100) RETURNING id",
+        "INSERT INTO batches (purchase_id,product_id,qty_received,unit_cost) VALUES ($1,$2,10,100) RETURNING id",
     )
     .bind(purchase).bind(fx.product).fetch_one(&mut *tx).await.unwrap();
     movement(
@@ -361,7 +374,7 @@ async fn draft_purchase_cannot_hold_stock_at_commit(pool: PgPool) {
 async fn purchases_must_go_to_main_store(pool: PgPool) {
     let fx = setup(&pool).await;
     let e = sqlx::query(
-        "INSERT INTO purchases (supplier_id,purchase_date,arrival_date,store_id,created_by) VALUES ($1,current_date,current_date,$2,$3)",
+        "INSERT INTO purchases (supplier_id,purchase_date,store_id,created_by) VALUES ($1,current_date,$2,$3)",
     )
     .bind(fx.supplier).bind(fx.branch).bind(fx.admin).execute(&pool).await.unwrap_err();
     assert!(err_text(e).contains("main store"));
@@ -371,14 +384,36 @@ async fn purchases_must_go_to_main_store(pool: PgPool) {
 async fn landed_cost_includes_extra_cost(pool: PgPool) {
     let fx = setup(&pool).await;
     let purchase: Uuid = sqlx::query_scalar(
-        "INSERT INTO purchases (supplier_id,purchase_date,arrival_date,store_id,created_by) VALUES ($1,current_date,current_date,$2,$3) RETURNING id",
+        "INSERT INTO purchases (supplier_id,purchase_date,store_id,created_by) VALUES ($1,current_date,$2,$3) RETURNING id",
     )
     .bind(fx.supplier).bind(fx.main).bind(fx.admin).fetch_one(&pool).await.unwrap();
     let landed: Decimal = sqlx::query_scalar(
-        "INSERT INTO batches (purchase_id,product_id,batch_no,qty_received,unit_cost,extra_cost) VALUES ($1,$2,'B-L',100,2000,5000) RETURNING landed_unit_cost",
+        "INSERT INTO batches (purchase_id,product_id,qty_received,unit_cost,extra_unit_cost) VALUES ($1,$2,100,2000,50) RETURNING landed_unit_cost",
     )
     .bind(purchase).bind(fx.product).fetch_one(&pool).await.unwrap();
     assert_eq!(landed, d(2050));
+}
+
+#[sqlx::test(migrator = "elosung_api::MIGRATOR")]
+async fn a_product_has_one_batch_per_purchase(pool: PgPool) {
+    let fx = setup(&pool).await;
+    let purchase: Uuid = sqlx::query_scalar(
+        "INSERT INTO purchases (supplier_id,purchase_date,store_id,created_by) VALUES ($1,current_date,$2,$3) RETURNING id",
+    )
+    .bind(fx.supplier).bind(fx.main).bind(fx.admin).fetch_one(&pool).await.unwrap();
+    let add = |cost: i64| {
+        sqlx::query("INSERT INTO batches (purchase_id,product_id,qty_received,unit_cost) VALUES ($1,$2,10,$3)")
+            .bind(purchase)
+            .bind(fx.product)
+            .bind(d(cost))
+            .execute(&pool)
+    };
+    add(100).await.unwrap();
+    let e = add(200).await.unwrap_err();
+    assert_eq!(
+        e.as_database_error().and_then(|e| e.constraint()),
+        Some("batches_purchase_product_key")
+    );
 }
 
 // Transfers ------------------------------------------------------------------
@@ -386,7 +421,7 @@ async fn landed_cost_includes_extra_cost(pool: PgPool) {
 #[sqlx::test(migrator = "elosung_api::MIGRATOR")]
 async fn transfers_move_stock_in_every_direction(pool: PgPool) {
     let fx = setup(&pool).await;
-    let batch = receive(&pool, &fx, "B-1", 100, 2000).await;
+    let batch = receive(&pool, &fx, 100, 2000).await;
     transfer(&pool, &fx, fx.main, fx.branch, batch, 60)
         .await
         .unwrap();
@@ -409,7 +444,7 @@ async fn transfers_move_stock_in_every_direction(pool: PgPool) {
 #[sqlx::test(migrator = "elosung_api::MIGRATOR")]
 async fn transfer_cannot_exceed_source_stock(pool: PgPool) {
     let fx = setup(&pool).await;
-    let batch = receive(&pool, &fx, "B-1", 10, 2000).await;
+    let batch = receive(&pool, &fx, 10, 2000).await;
     let e = transfer(&pool, &fx, fx.main, fx.branch, batch, 11)
         .await
         .unwrap_err();
@@ -438,7 +473,7 @@ async fn only_admin_creates_transfers(pool: PgPool) {
 #[sqlx::test(migrator = "elosung_api::MIGRATOR")]
 async fn transfer_with_one_sided_ledger_fails_at_commit(pool: PgPool) {
     let fx = setup(&pool).await;
-    let batch = receive(&pool, &fx, "B-1", 10, 2000).await;
+    let batch = receive(&pool, &fx, 10, 2000).await;
     let mut tx = pool.begin().await.unwrap();
     let t: Uuid = sqlx::query_scalar(
         "INSERT INTO transfers (number,from_store_id,to_store_id,created_by) VALUES ('T-1',$1,$2,$3) RETURNING id",
@@ -471,7 +506,7 @@ async fn transfer_with_one_sided_ledger_fails_at_commit(pool: PgPool) {
 #[sqlx::test(migrator = "elosung_api::MIGRATOR")]
 async fn posted_sale_deducts_stock_and_becomes_immutable(pool: PgPool) {
     let fx = setup(&pool).await;
-    let batch = receive(&pool, &fx, "B-1", 100, 2000).await;
+    let batch = receive(&pool, &fx, 100, 2000).await;
     transfer(&pool, &fx, fx.main, fx.branch, batch, 100)
         .await
         .unwrap();
@@ -500,9 +535,9 @@ async fn posted_sale_deducts_stock_and_becomes_immutable(pool: PgPool) {
 #[sqlx::test(migrator = "elosung_api::MIGRATOR")]
 async fn sale_cannot_oversell(pool: PgPool) {
     let fx = setup(&pool).await;
-    let batch = receive(&pool, &fx, "B-1", 5, 2000).await;
-    let (sale, _) = draft_sale(&pool, &fx, fx.main, fx.admin, fx.customer, batch, 6).await;
-    let e = post_sale(&pool, fx.main, sale, batch, 6, fx.admin)
+    let batch = receive_at_branch(&pool, &fx, 5, 2000).await;
+    let (sale, _) = draft_sale(&pool, &fx, fx.branch, fx.admin, fx.customer, batch, 6).await;
+    let e = post_sale(&pool, fx.branch, sale, batch, 6, fx.admin)
         .await
         .unwrap_err();
     assert!(e.contains("check constraint"), "{e}");
@@ -511,8 +546,8 @@ async fn sale_cannot_oversell(pool: PgPool) {
 #[sqlx::test(migrator = "elosung_api::MIGRATOR")]
 async fn posting_without_ledger_rows_fails(pool: PgPool) {
     let fx = setup(&pool).await;
-    let batch = receive(&pool, &fx, "B-1", 5, 2000).await;
-    let (sale, _) = draft_sale(&pool, &fx, fx.main, fx.admin, fx.customer, batch, 2).await;
+    let batch = receive_at_branch(&pool, &fx, 5, 2000).await;
+    let (sale, _) = draft_sale(&pool, &fx, fx.branch, fx.admin, fx.customer, batch, 2).await;
     let e = sqlx::query(
         "UPDATE sales SET status='POSTED', number='INV-X', posted_at=now() WHERE id=$1",
     )
@@ -528,7 +563,7 @@ async fn manager_cannot_sell_in_another_store(pool: PgPool) {
     let fx = setup(&pool).await;
     let e = sqlx::query("INSERT INTO sales (customer_id,store_id,sold_by) VALUES ($1,$2,$3)")
         .bind(fx.customer)
-        .bind(fx.main)
+        .bind(fx.branch2)
         .bind(fx.manager_branch)
         .execute(&pool)
         .await
@@ -539,7 +574,7 @@ async fn manager_cannot_sell_in_another_store(pool: PgPool) {
 #[sqlx::test(migrator = "elosung_api::MIGRATOR")]
 async fn discount_requires_approval_for_current_revision(pool: PgPool) {
     let fx = setup(&pool).await;
-    let batch = receive(&pool, &fx, "B-1", 100, 2000).await;
+    let batch = receive(&pool, &fx, 100, 2000).await;
     transfer(&pool, &fx, fx.main, fx.branch, batch, 100)
         .await
         .unwrap();
@@ -588,8 +623,8 @@ async fn discount_requires_approval_for_current_revision(pool: PgPool) {
 #[sqlx::test(migrator = "elosung_api::MIGRATOR")]
 async fn approved_discount_survives_line_allocation_and_posts(pool: PgPool) {
     let fx = setup(&pool).await;
-    let batch = receive(&pool, &fx, "B-1", 100, 2000).await;
-    let (sale, item) = draft_sale(&pool, &fx, fx.main, fx.admin, fx.customer, batch, 10).await;
+    let batch = receive_at_branch(&pool, &fx, 100, 2000).await;
+    let (sale, item) = draft_sale(&pool, &fx, fx.branch, fx.admin, fx.customer, batch, 10).await;
     let rev: i32 = sqlx::query_scalar("SELECT revision FROM sales WHERE id=$1")
         .bind(sale)
         .fetch_one(&pool)
@@ -612,7 +647,7 @@ async fn approved_discount_survives_line_allocation_and_posts(pool: PgPool) {
     .execute(&pool)
     .await
     .unwrap();
-    post_sale(&pool, fx.main, sale, batch, 10, fx.admin)
+    post_sale(&pool, fx.branch, sale, batch, 10, fx.admin)
         .await
         .unwrap();
 }
@@ -620,8 +655,8 @@ async fn approved_discount_survives_line_allocation_and_posts(pool: PgPool) {
 #[sqlx::test(migrator = "elosung_api::MIGRATOR")]
 async fn unapproved_discount_blocks_posting(pool: PgPool) {
     let fx = setup(&pool).await;
-    let batch = receive(&pool, &fx, "B-1", 100, 2000).await;
-    let (sale, item) = draft_sale(&pool, &fx, fx.main, fx.admin, fx.customer, batch, 10).await;
+    let batch = receive_at_branch(&pool, &fx, 100, 2000).await;
+    let (sale, item) = draft_sale(&pool, &fx, fx.branch, fx.admin, fx.customer, batch, 10).await;
     sqlx::query("UPDATE sale_items SET discount_amount=3000, line_total=27000 WHERE id=$1")
         .bind(item)
         .execute(&pool)
@@ -634,7 +669,7 @@ async fn unapproved_discount_blocks_posting(pool: PgPool) {
     .execute(&pool)
     .await
     .unwrap();
-    let e = post_sale(&pool, fx.main, sale, batch, 10, fx.admin)
+    let e = post_sale(&pool, fx.branch, sale, batch, 10, fx.admin)
         .await
         .unwrap_err();
     assert!(e.contains("not approved"), "{e}");
@@ -643,10 +678,9 @@ async fn unapproved_discount_blocks_posting(pool: PgPool) {
 // Payments -------------------------------------------------------------------
 
 async fn posted_invoice(pool: &PgPool, fx: &Fx, customer: Uuid, qty: i64) -> Uuid {
-    let batch_no = format!("B-{}", Uuid::now_v7());
-    let batch = receive(pool, fx, &batch_no, qty, 2000).await;
-    let (sale, _) = draft_sale(pool, fx, fx.main, fx.admin, customer, batch, qty).await;
-    post_sale(pool, fx.main, sale, batch, qty, fx.admin)
+    let batch = receive_at_branch(pool, fx, qty, 2000).await;
+    let (sale, _) = draft_sale(pool, fx, fx.branch, fx.admin, customer, batch, qty).await;
+    post_sale(pool, fx.branch, sale, batch, qty, fx.admin)
         .await
         .unwrap();
     sale
@@ -719,9 +753,9 @@ async fn sale_with_live_payment_cannot_be_reversed(pool: PgPool) {
 #[sqlx::test(migrator = "elosung_api::MIGRATOR")]
 async fn sale_reversal_restores_stock(pool: PgPool) {
     let fx = setup(&pool).await;
-    let batch = receive(&pool, &fx, "B-1", 10, 2000).await;
-    let (sale, _) = draft_sale(&pool, &fx, fx.main, fx.admin, fx.customer, batch, 4).await;
-    post_sale(&pool, fx.main, sale, batch, 4, fx.admin)
+    let batch = receive_at_branch(&pool, &fx, 10, 2000).await;
+    let (sale, _) = draft_sale(&pool, &fx, fx.branch, fx.admin, fx.customer, batch, 4).await;
+    post_sale(&pool, fx.branch, sale, batch, 4, fx.admin)
         .await
         .unwrap();
 
@@ -739,7 +773,7 @@ async fn sale_reversal_restores_stock(pool: PgPool) {
         .unwrap();
     movement(
         &mut tx,
-        fx.main,
+        fx.branch,
         batch,
         "SALE_REVERSAL",
         4,
@@ -750,19 +784,18 @@ async fn sale_reversal_restores_stock(pool: PgPool) {
     .await
     .unwrap();
     tx.commit().await.unwrap();
-    assert_eq!(stock(&pool, fx.main, batch).await, d(10));
+    assert_eq!(stock(&pool, fx.branch, batch).await, d(10));
 }
 
 // Roles, prices, audit -------------------------------------------------------
 
 #[sqlx::test(migrator = "elosung_api::MIGRATOR")]
-async fn only_marketers_issue_proformas(pool: PgPool) {
+async fn staff_of_every_role_issue_proformas(pool: PgPool) {
     let fx = setup(&pool).await;
-    let e = sqlx::query("INSERT INTO proformas (number,customer_id,marketer_id,valid_until) VALUES ('P',$1,$2,now()+interval '30 days')")
-        .bind(fx.customer).bind(fx.admin).execute(&pool).await.unwrap_err();
-    assert!(err_text(e).contains("proforma issuer"));
-    sqlx::query("INSERT INTO proformas (number,customer_id,marketer_id,valid_until) VALUES ('P',$1,$2,now()+interval '30 days')")
-        .bind(fx.customer).bind(fx.marketer).execute(&pool).await.unwrap();
+    for (number, issuer) in [("P1", fx.admin), ("P2", fx.marketer)] {
+        sqlx::query("INSERT INTO proformas (number,customer_id,issued_by,valid_until) VALUES ($3,$1,$2,now()+interval '30 days')")
+            .bind(fx.customer).bind(issuer).bind(number).execute(&pool).await.unwrap();
+    }
 }
 
 #[sqlx::test(migrator = "elosung_api::MIGRATOR")]

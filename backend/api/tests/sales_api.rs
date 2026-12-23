@@ -17,6 +17,7 @@ struct Fx {
     mkt: String,
     main: String,
     branch: String,
+    other: String,
     product: String,
     customer: String,
 }
@@ -38,7 +39,8 @@ fn id(v: &Value) -> String {
 }
 
 /// Main store receives two batches (6 @ 2000, then 4 @ 2500); 5 units of the first batch
-/// move to the branch, run by `mgr`. Price is 3000.
+/// move to the branch, run by `mgr`, and the rest (1 @ 2000, 4 @ 2500) to a second branch.
+/// Price is 3000.
 async fn setup(pool: PgPool) -> Fx {
     let a = app(pool);
     let admin = admin_token(&a).await;
@@ -61,7 +63,7 @@ async fn setup(pool: PgPool) -> Fx {
         .post(
             "/products",
             &admin,
-            json!({ "category_id": id(&cat.body), "sku": "SOCK-1", "name_en": "Socket", "name_rw": "Soketi",
+            json!({ "category_id": id(&cat.body), "name_en": "Socket", "name_rw": "Soketi",
                     "unit": "pc", "price": "3000" }),
         )
         .await;
@@ -77,21 +79,31 @@ async fn setup(pool: PgPool) -> Fx {
             .post(
                 "/purchases",
                 &admin,
-                json!({ "supplier_id": id(&supplier.body), "purchase_date": day, "arrival_date": day,
+                json!({ "supplier_id": id(&supplier.body), "purchase_date": day,
                         "items": [{ "product_id": id(&product.body), "qty": qty, "unit_cost": cost }] }),
             )
             .await;
         assert_eq!(res.status, StatusCode::CREATED, "{:?}", res.body);
     }
     let (main_id, branch_id) = (id(&main.body), id(&branch.body));
-    let t = a
+    let other = a
         .post(
-            "/transfers",
+            "/stores",
             &admin,
-            json!({ "from_store_id": main_id, "to_store_id": branch_id, "items": [{ "product_id": id(&product.body), "qty": "5" }] }),
+            json!({ "code": "BR2", "name": "Huye", "location": "Huye" }),
         )
         .await;
-    assert_eq!(t.status, StatusCode::CREATED, "{:?}", t.body);
+    let other_id = id(&other.body);
+    for to in [&branch_id, &other_id] {
+        let t = a
+            .post(
+                "/transfers",
+                &admin,
+                json!({ "from_store_id": main_id, "to_store_id": to, "items": [{ "product_id": id(&product.body), "qty": "5" }] }),
+            )
+            .await;
+        assert_eq!(t.status, StatusCode::CREATED, "{:?}", t.body);
+    }
     let mgr = staff_token(
         &a,
         &admin,
@@ -109,6 +121,7 @@ async fn setup(pool: PgPool) -> Fx {
         product: id(&product.body),
         main: main_id,
         branch: branch_id,
+        other: other_id,
         a,
         admin,
         mgr,
@@ -130,18 +143,7 @@ async fn draft(fx: &Fx, token: &str, store: &str, qty: &str) -> Value {
 }
 
 async fn post(fx: &Fx, token: &str, sale: &Value, key: Option<&str>) -> (StatusCode, Value) {
-    let headers: Vec<(&str, &str)> = key
-        .map(|k| vec![("idempotency-key", k)])
-        .unwrap_or_default();
-    let res =
-        fx.a.call(
-            "POST",
-            &format!("/sales/{}/post", id(sale)),
-            Some(token),
-            Some(json!({ "batches_confirmed": true })),
-            &headers,
-        )
-        .await;
+    let res = post_on_credit(&fx.a, token, &id(sale), key).await;
     (res.status, res.body)
 }
 
@@ -171,28 +173,12 @@ async fn manager_posts_invoice_from_own_store_once(pool: PgPool) {
     assert_eq!(body["error"]["code"], Value::Null, "{body}");
     assert_eq!(status, StatusCode::OK);
 
-    let res =
-        fx.a.call(
-            "POST",
-            &format!("/sales/{}/post", id(&s)),
-            Some(&fx.mgr),
-            Some(json!({ "batches_confirmed": false })),
-            &[],
-        )
-        .await;
-    assert_eq!(res.body["error"]["code"], "not_draft");
+    assert_eq!(
+        post(&fx, &fx.mgr, &s, None).await.1["error"]["code"],
+        "not_draft"
+    );
 
     let s2 = draft(&fx, &fx.mgr, &fx.branch, "1").await;
-    let res =
-        fx.a.call(
-            "POST",
-            &format!("/sales/{}/post", id(&s2)),
-            Some(&fx.mgr),
-            Some(json!({ "batches_confirmed": false })),
-            &[],
-        )
-        .await;
-    assert_eq!(res.body["error"]["code"], "batches_not_confirmed");
 
     let (status, first) = post(&fx, &fx.mgr, &s2, Some("post-key-0001")).await;
     assert_eq!(status, StatusCode::OK, "{first}");
@@ -207,10 +193,10 @@ async fn manager_posts_invoice_from_own_store_once(pool: PgPool) {
     // The other store's stock and drafts are out of reach.
     let res = fx
         .a
-        .post("/sales", &fx.mgr, json!({ "customer_id": fx.customer, "store_id": fx.main, "items": [{ "product_id": fx.product, "qty": "1" }] }))
+        .post("/sales", &fx.mgr, json!({ "customer_id": fx.customer, "store_id": fx.other, "items": [{ "product_id": fx.product, "qty": "1" }] }))
         .await;
     assert_eq!(res.status, StatusCode::FORBIDDEN);
-    let other = draft(&fx, &fx.admin, &fx.main, "1").await;
+    let other = draft(&fx, &fx.admin, &fx.other, "1").await;
     assert_eq!(
         post(&fx, &fx.mgr, &other, None).await.0,
         StatusCode::NOT_FOUND
@@ -222,10 +208,43 @@ async fn manager_posts_invoice_from_own_store_once(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "../migrations")]
+async fn main_store_takes_no_sales_payments_or_expenses(pool: PgPool) {
+    let fx = setup(pool).await;
+    let cat =
+        fx.a.post(
+            "/expense-categories",
+            &fx.admin,
+            json!({ "name_en": "Fuel", "name_rw": "Lisansi" }),
+        )
+        .await;
+    let sale = draft(&fx, &fx.mgr, &fx.branch, "1").await;
+    assert_eq!(post(&fx, &fx.mgr, &sale, None).await.0, StatusCode::OK);
+    for (path, body) in [
+        (
+            "/sales",
+            json!({ "customer_id": fx.customer, "store_id": fx.main, "items": [{ "product_id": fx.product, "qty": "1" }] }),
+        ),
+        (
+            "/payments",
+            json!({ "customer_id": fx.customer, "store_id": fx.main,
+                    "parts": [{ "method": "CASH", "amount": "100" }], "installments": due_in(5, "2900") }),
+        ),
+        (
+            "/expenses",
+            json!({ "category_id": id(&cat.body), "store_id": fx.main, "amount": "100", "description": "Fuel" }),
+        ),
+    ] {
+        let res = fx.a.post(path, &fx.admin, body).await;
+        assert_eq!(res.status, StatusCode::CONFLICT, "{path}: {:?}", res.body);
+        assert_eq!(res.body["error"]["code"], "main_store_no_trade", "{path}");
+    }
+}
+
+#[sqlx::test(migrations = "../migrations")]
 async fn draft_takes_oldest_batches_first_and_checks_stock(pool: PgPool) {
     let fx = setup(pool).await;
-    // Main holds 1 left of the first batch and 4 of the second.
-    let s = draft(&fx, &fx.admin, &fx.main, "3").await;
+    // The second branch holds 1 of the first batch and 4 of the second.
+    let s = draft(&fx, &fx.admin, &fx.other, "3").await;
     let batches = s["items"][0]["batches"].as_array().unwrap();
     assert_eq!(batches.len(), 2);
     assert_eq!(dec(&batches[0]["qty"]), d("1"));
@@ -238,29 +257,269 @@ async fn draft_takes_oldest_batches_first_and_checks_stock(pool: PgPool) {
         .await;
     assert_eq!(res.body["error"]["code"], "insufficient_stock");
 
-    // An explicit batch pick must add up to the line quantity.
-    let batch = batches[1]["batch_id"].clone();
-    let res = fx
-        .a
-        .post(
-            "/sales",
-            &fx.admin,
-            json!({ "customer_id": fx.customer, "store_id": fx.main,
-                    "items": [{ "product_id": fx.product, "qty": "2", "batches": [{ "batch_id": batch, "qty": "1" }] }] }),
+    // Another draft of the same units still posts: it takes the oldest batches left by then.
+    let later = draft(&fx, &fx.admin, &fx.other, "2").await;
+    assert_eq!(
+        later["items"][0]["batches"][0]["batch_id"],
+        batches[0]["batch_id"]
+    );
+    assert_eq!(post(&fx, &fx.admin, &s, None).await.0, StatusCode::OK);
+    let (status, inv) = post(&fx, &fx.admin, &later, None).await;
+    assert_eq!(status, StatusCode::OK, "{inv}");
+    let taken = inv["items"][0]["batches"].as_array().unwrap();
+    assert_eq!(taken.len(), 1);
+    assert_eq!(taken[0]["batch_id"], batches[1]["batch_id"]);
+}
+
+#[sqlx::test(migrations = "../migrations")]
+async fn sale_is_paid_by_several_methods_and_the_rest_is_dated(pool: PgPool) {
+    let fx = setup(pool).await;
+    let s = draft(&fx, &fx.mgr, &fx.branch, "3").await;
+    let path = format!("/sales/{}/post", id(&s));
+    let send = |body: Value| fx.a.post(&path, &fx.mgr, body);
+    let parts = json!([
+        { "method": "CASH", "amount": "2000" },
+        { "method": "MOBILE_MONEY", "amount": "3000", "external_ref": "MM-1" },
+    ]);
+
+    for (body, code) in [
+        (json!({ "payments": parts }), "due_date_required"),
+        (
+            json!({ "payments": parts, "installments": due_in(5, "3999") }),
+            "installment_sum",
+        ),
+        (
+            json!({ "payments": parts, "installments": due_in(-1, "4000") }),
+            "past_due_date",
+        ),
+        (
+            json!({ "payments": [{ "method": "CASH", "amount": "9001" }] }),
+            "overpayment",
+        ),
+        (
+            json!({ "payments": [{ "method": "BARTER", "amount": "1" }] }),
+            "invalid_method",
+        ),
+    ] {
+        assert_eq!(send(body).await.body["error"]["code"], code);
+    }
+
+    let first = kigali_today() + chrono::Duration::days(5);
+    let second = kigali_today() + chrono::Duration::days(20);
+    let inv = send(json!({ "payments": parts, "installments": [
+        { "due_date": second, "amount": "1500" }, { "due_date": first, "amount": "2500" },
+    ] }))
+    .await;
+    assert_eq!(inv.status, StatusCode::OK, "{:?}", inv.body);
+    assert_eq!(inv.body["payment_state"], "PARTIAL");
+    let plan = inv.body["installments"].as_array().unwrap();
+    assert_eq!(plan.len(), 2);
+    assert_eq!(plan[0]["due_date"], json!(first));
+    assert_eq!(dec(&plan[0]["outstanding"]), d("2500"));
+    assert_eq!(dec(&plan[1]["outstanding"]), d("1500"));
+    let paid = fx.a.get("/payments", &fx.mgr).await;
+    assert_eq!(paid.body["total"], 2, "one payment per method");
+    let (status, _, pdf) = fx.a.raw(&format!("/sales/{}/pdf", id(&s)), &fx.mgr).await;
+    assert_eq!(status, StatusCode::OK);
+    if let Ok(dir) = std::env::var("PDF_SAMPLE_DIR") {
+        std::fs::write(format!("{dir}/invoice-installments.pdf"), &pdf).unwrap();
+    }
+
+    // Paying in full at the counter needs no date.
+    let s = draft(&fx, &fx.mgr, &fx.branch, "1").await;
+    let inv =
+        fx.a.post(
+            &format!("/sales/{}/post", id(&s)),
+            &fx.mgr,
+            json!({ "payments": [{ "method": "BANK", "amount": "3000" }] }),
         )
         .await;
-    assert_eq!(res.body["error"]["code"], "allocation_mismatch");
-    let res = fx
-        .a
-        .post(
-            "/sales",
+    assert_eq!(inv.body["payment_state"], "PAID", "{:?}", inv.body);
+    assert!(inv.body["installments"].as_array().unwrap().is_empty());
+
+    // Reversing that payment makes the invoice due today.
+    let bank = fx.a.get("/payments", &fx.admin).await.body["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["method"] == "BANK")
+        .map(id)
+        .unwrap();
+    let res =
+        fx.a.post(
+            &format!("/payments/{bank}/reverse"),
             &fx.admin,
-            json!({ "customer_id": fx.customer, "store_id": fx.main,
-                    "items": [{ "product_id": fx.product, "qty": "2", "batches": [{ "batch_id": batch, "qty": "2" }] }] }),
+            json!({ "reason": "Bounced" }),
+        )
+        .await;
+    assert_eq!(res.body["status"], "REVERSED", "{:?}", res.body);
+    let after = fx.a.get(&format!("/sales/{}", id(&s)), &fx.mgr).await;
+    assert_eq!(
+        after.body["installments"][0]["due_date"],
+        json!(kigali_today())
+    );
+}
+
+#[sqlx::test(migrations = "../migrations")]
+async fn due_debts_alert_staff_and_email_each_person_once(pool: PgPool) {
+    let fx = setup(pool.clone()).await;
+    let mine = draft(&fx, &fx.mgr, &fx.branch, "1").await;
+    assert_eq!(post(&fx, &fx.mgr, &mine, None).await.0, StatusCode::OK);
+    let elsewhere = draft(&fx, &fx.admin, &fx.other, "2").await;
+    assert_eq!(
+        post(&fx, &fx.admin, &elsewhere, None).await.0,
+        StatusCode::OK
+    );
+
+    // Due in ten days: nothing to report yet.
+    assert_eq!(fx.a.get("/debts/due", &fx.admin).await.body["total"], 0);
+    let today = kigali_today();
+    let on = |days: i64| today + chrono::Duration::days(days);
+    let to = |address: &str| {
+        let outbox = fx.a.outbox.lock().unwrap();
+        outbox
+            .iter()
+            .filter(|e| e.to == address && !e.text.contains("token="))
+            .count()
+    };
+    let send = |days: i64| elosung_api::debts::send_reminders(&fx.a.state, on(days));
+    assert_eq!(send(6).await.unwrap(), 0);
+
+    // Three days before: admin and the branch manager; this customer has no email yet.
+    assert_eq!(send(7).await.unwrap(), 2);
+    assert_eq!(send(7).await.unwrap(), 0, "a second run sends nothing");
+    assert_eq!(send(9).await.unwrap(), 0);
+    assert_eq!((to(ADMIN_EMAIL), to("mgr@example.test")), (1, 1));
+
+    // On the day, now with a customer address.
+    let res =
+        fx.a.patch(
+            &format!("/customers/{}", fx.customer),
+            &fx.admin,
+            json!({ "email": "alice@example.test" }),
+        )
+        .await;
+    assert_eq!(res.status, StatusCode::OK, "{:?}", res.body);
+    assert_eq!(send(10).await.unwrap(), 3);
+    assert_eq!(to("alice@example.test"), 1, "both invoices in one message");
+    assert_eq!(send(16).await.unwrap(), 0);
+    assert_eq!(send(17).await.unwrap(), 3, "weekly while unpaid");
+
+    // Moving the date near today raises the alert, each manager for their own store.
+    let mut conn = pool.acquire().await.unwrap();
+    for sql in [
+        "SET session_replication_role = replica",
+        "UPDATE debt_installments SET due_date = (now() AT TIME ZONE 'Africa/Kigali')::date - 1",
+        "RESET session_replication_role",
+    ] {
+        sqlx::query(sql).execute(&mut *conn).await.unwrap();
+    }
+    let all = fx.a.get("/debts/due", &fx.admin).await;
+    assert_eq!(all.body["total"], 2, "{:?}", all.body);
+    let own = fx.a.get("/debts/due", &fx.mgr).await;
+    assert_eq!(own.body["total"], 1);
+    assert_eq!(own.body["items"][0]["days_left"], -1);
+    assert_eq!(dec(&own.body["items"][0]["outstanding"]), d("3000"));
+    let owing = fx.a.get("/debts", &fx.admin).await;
+    assert_eq!(dec(&owing.body["items"][0]["overdue"]), d("9000"));
+    assert_eq!(fx.a.get("/nav-counts", &fx.mgr).await.body["payments"], 1);
+
+    // Paid debts leave the alerts and get no more emails.
+    let res =
+        fx.a.post(
+            "/payments",
+            &fx.mgr,
+            payment(&fx.customer, "CASH", "9000", "0"),
         )
         .await;
     assert_eq!(res.status, StatusCode::CREATED, "{:?}", res.body);
-    assert_eq!(res.body["items"][0]["batches"][0]["batch_id"], batch);
+    assert_eq!(fx.a.get("/debts/due", &fx.admin).await.body["total"], 0);
+    assert_eq!(send(40).await.unwrap(), 0);
+}
+
+#[sqlx::test(migrations = "../migrations")]
+async fn customers_filter_by_letter_and_debt(pool: PgPool) {
+    let fx = setup(pool).await;
+    let res =
+        fx.a.post(
+            "/customers",
+            &fx.admin,
+            json!({ "full_name": "Bosco", "phone": "0788000009" }),
+        )
+        .await;
+    assert_eq!(res.status, StatusCode::CREATED);
+    let s = draft(&fx, &fx.mgr, &fx.branch, "1").await;
+    post(&fx, &fx.mgr, &s, None).await;
+    let list =
+        async |query: &str, token: &str| fx.a.get(&format!("/customers?{query}"), token).await.body;
+    // "Uwase Builders" is listed under its company name.
+    assert_eq!(list("letter=U", &fx.mgr).await["total"], 1);
+    assert_eq!(list("letter=a", &fx.mgr).await["total"], 0);
+    let owing = list("with_debt=true", &fx.mgr).await;
+    assert_eq!(owing["total"], 1);
+    assert_eq!(dec(&owing["items"][0]["debt"]), d("3000"));
+    assert_eq!(
+        list("letter=U", &fx.mkt).await["items"][0]["debt"],
+        Value::Null
+    );
+    assert_eq!(
+        fx.a.get("/customers?with_debt=true", &fx.mkt).await.status,
+        StatusCode::FORBIDDEN
+    );
+}
+
+#[sqlx::test(migrations = "../migrations")]
+async fn search_by_code_finds_only_what_the_role_may_open(pool: PgPool) {
+    let fx = setup(pool).await;
+    let s = draft(&fx, &fx.mgr, &fx.branch, "1").await;
+    let inv = post(&fx, &fx.mgr, &s, None).await.1;
+    fx.a.post(
+        "/proformas",
+        &fx.mkt,
+        json!({ "customer_id": fx.customer, "items": [{ "product_id": fx.product, "qty": "1" }] }),
+    )
+    .await;
+    let kinds = async |q: &str, token: &str| {
+        let res = fx.a.get(&format!("/search?q={q}"), token).await;
+        assert_eq!(res.status, StatusCode::OK, "{:?}", res.body);
+        let mut kinds: Vec<String> = res
+            .body
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|h| h["kind"].as_str().unwrap().to_string())
+            .collect();
+        kinds.dedup();
+        kinds
+    };
+    let number = inv["number"].as_str().unwrap().to_lowercase();
+    let hit = fx.a.get(&format!("/search?q={number}"), &fx.mgr).await;
+    assert_eq!(hit.body[0]["id"], inv["id"]);
+    assert_eq!(kinds("PUR-", &fx.admin).await, ["purchase"]);
+    assert!(kinds("PUR-", &fx.mgr).await.is_empty());
+    assert_eq!(
+        fx.a.get("/search?q=TRF-", &fx.admin)
+            .await
+            .body
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    assert_eq!(
+        fx.a.get("/search?q=TRF-", &fx.mgr)
+            .await
+            .body
+            .as_array()
+            .unwrap()
+            .len(),
+        1,
+        "only transfers of the manager's store"
+    );
+    assert!(kinds("INV-", &fx.mkt).await.is_empty());
+    assert_eq!(kinds("PRO-", &fx.mkt).await, ["proforma"]);
+    assert!(kinds("P", &fx.admin).await.is_empty(), "too short");
+    assert!(kinds("%25%25", &fx.admin).await.is_empty(), "no wildcards");
 }
 
 #[sqlx::test(migrations = "../migrations")]
@@ -325,6 +584,8 @@ async fn discount_needs_admin_approval_for_the_current_draft(pool: PgPool) {
         fx.a.get("/discount-requests?status=APPROVED", &fx.mgr)
             .await;
     assert_eq!(pending.body["total"], 1);
+    let approved = fx.a.get(&format!("/sales/{}", id(&s)), &fx.mgr).await.body;
+    assert_eq!(dec(&approved["payable"]), d("10800"));
 
     let (status, inv) = post(&fx, &fx.mgr, &s, None).await;
     assert_eq!(status, StatusCode::OK, "{inv}");
@@ -355,20 +616,24 @@ async fn payments_settle_oldest_invoices_and_block_reversal(pool: PgPool) {
     .await
     .1;
 
-    let res = pay(&fx, "10000", "pay-key-0001").await;
+    let res = pay(&fx, "10000", "0", "pay-key-0001").await;
     assert_eq!(res.body["error"]["code"], "overpayment");
+    let res = pay(&fx, "7000", "0", "pay-key-0001").await;
+    assert_eq!(res.body["error"]["code"], "due_date_required");
 
-    let res = pay(&fx, "7000", "pay-key-0002").await;
+    let res = pay(&fx, "7000", "2000", "pay-key-0002").await;
     assert_eq!(res.status, StatusCode::CREATED, "{:?}", res.body);
-    assert!(res.body["number"].as_str().unwrap().starts_with("PAY-"));
-    let allocations = res.body["allocations"].as_array().unwrap();
+    assert_eq!(dec(&res.body["remaining"]), d("2000"));
+    let paid = &res.body["payments"][0];
+    assert!(paid["number"].as_str().unwrap().starts_with("PAY-"));
+    let allocations = paid["allocations"].as_array().unwrap();
     assert_eq!(allocations.len(), 2);
     assert_eq!(allocations[0]["sale_id"], first["id"]);
     assert_eq!(dec(&allocations[0]["amount"]), d("6000"));
     assert_eq!(dec(&allocations[1]["amount"]), d("1000"));
-    let replay = pay(&fx, "7000", "pay-key-0002").await;
-    assert_eq!(replay.body["id"], res.body["id"]);
-    let reused = pay(&fx, "500", "pay-key-0002").await;
+    let replay = pay(&fx, "7000", "2000", "pay-key-0002").await;
+    assert_eq!(replay.body, res.body);
+    let reused = pay(&fx, "500", "1500", "pay-key-0002").await;
     assert_eq!(reused.body["error"]["code"], "idempotency_mismatch");
 
     let st =
@@ -416,13 +681,12 @@ async fn payments_settle_oldest_invoices_and_block_reversal(pool: PgPool) {
     assert_eq!(dec(&st.body["debt"]), d("3000"));
 }
 
-async fn pay(fx: &Fx, amount: &str, key: &str) -> Res {
-    let body = json!({ "customer_id": fx.customer, "amount": amount, "method": "MOBILE_MONEY", "external_ref": "MM123" });
+async fn pay(fx: &Fx, amount: &str, remaining: &str, key: &str) -> Res {
     fx.a.call(
         "POST",
         "/payments",
         Some(&fx.mgr),
-        Some(body),
+        Some(payment(&fx.customer, "MOBILE_MONEY", amount, remaining)),
         &[("idempotency-key", key)],
     )
     .await
@@ -610,7 +874,7 @@ async fn expenses_post_per_store_and_only_admin_voids(pool: PgPool) {
         "future_date"
     );
     let mut elsewhere = body.clone();
-    elsewhere["store_id"] = json!(fx.main);
+    elsewhere["store_id"] = json!(fx.other);
     assert_eq!(
         fx.a.post("/expenses", &fx.mgr, elsewhere.clone())
             .await
@@ -675,7 +939,7 @@ async fn retried_purchase_and_transfer_do_not_duplicate(pool: PgPool) {
             json!({ "company_name": "Retry Co", "contact_person": "Ria", "phone": "0788000001" }),
         )
         .await;
-    let purchase = json!({ "supplier_id": id(&supplier.body), "purchase_date": "2026-12-03", "arrival_date": "2026-12-03",
+    let purchase = json!({ "supplier_id": id(&supplier.body), "purchase_date": "2026-12-03",
                            "items": [{ "product_id": fx.product, "qty": "2", "unit_cost": "2100" }] });
     let send = |path: &'static str, body: Value, key: &'static str| {
         let fx = &fx;
@@ -692,9 +956,12 @@ async fn retried_purchase_and_transfer_do_not_duplicate(pool: PgPool) {
     };
     let main_qty = || async {
         let res =
-            fx.a.get(&format!("/stock?store_id={}", fx.main), &fx.admin)
-                .await;
-        dec(&res.body["items"][0]["quantity"])
+            fx.a.get(
+                &format!("/products/{}?store_id={}", fx.product, fx.main),
+                &fx.admin,
+            )
+            .await;
+        dec(&res.body["quantity"])
     };
 
     let before = main_qty().await;

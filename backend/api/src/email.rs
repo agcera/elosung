@@ -199,7 +199,107 @@ impl Mailer {
 
 /// Email bodies in the recipient's language. Kinyarwanda text needs native-speaker review.
 pub mod templates {
+    use chrono::NaiveDate;
+
     use super::{EmailAttachment, OutgoingEmail};
+    use crate::{debts::ReminderLine, pdf::money};
+
+    fn when(lang: &str, due: NaiveDate, today: NaiveDate) -> String {
+        let date = due.format("%d/%m/%Y");
+        match (lang, (due - today).num_days()) {
+            ("rw", 0) => format!("{date} (uyu munsi)"),
+            ("rw", d) if d < 0 => format!("{date} (hashize iminsi {})", -d),
+            ("rw", _) => date.to_string(),
+            (_, 0) => format!("{date} (today)"),
+            (_, d) if d < 0 => format!("{date} ({} days late)", -d),
+            _ => date.to_string(),
+        }
+    }
+
+    /// To a customer: which of their invoices are due.
+    pub fn debt_reminder(
+        to: &str,
+        lang: &str,
+        name: &str,
+        lines: &[ReminderLine],
+        today: NaiveDate,
+    ) -> OutgoingEmail {
+        let list: String = lines
+            .iter()
+            .map(|l| {
+                format!(
+                    "{}: RWF {}, {}\n",
+                    l.number,
+                    money(l.outstanding),
+                    when(lang, l.due_date, today)
+                )
+            })
+            .collect();
+        let (subject, text) = match lang {
+            "rw" => (
+                "Kwibutsa kwishyura — E,Losung Ltd",
+                format!(
+                    "Muraho {name},\n\nTurabibutsa itariki yo kwishyura izi fagitire:\n\n{list}\nNiba mwamaze kwishyura, mwirengagize ubu butumwa cyangwa muduhamagare.\n\nE,Losung Ltd"
+                ),
+            ),
+            _ => (
+                "Payment reminder — E,Losung Ltd",
+                format!(
+                    "Hello {name},\n\nThis is a reminder of the payment date for:\n\n{list}\nIf you have already paid, please ignore this email or call us.\n\nE,Losung Ltd"
+                ),
+            ),
+        };
+        OutgoingEmail {
+            to: to.into(),
+            subject: subject.into(),
+            text,
+            ..Default::default()
+        }
+    }
+
+    /// To staff: customer debts that are near their date or past it.
+    pub fn debts_due(
+        to: &str,
+        lang: &str,
+        lines: &[ReminderLine],
+        today: NaiveDate,
+        link: &str,
+    ) -> OutgoingEmail {
+        let list: String = lines
+            .iter()
+            .map(|l| {
+                format!(
+                    "{} · {} · {} · {}: RWF {}, {}\n",
+                    l.number,
+                    l.customer,
+                    l.phone,
+                    l.store,
+                    money(l.outstanding),
+                    when(lang, l.due_date, today)
+                )
+            })
+            .collect();
+        let (subject, text) = match lang {
+            "rw" => (
+                "Imyenda igeze igihe cyo kwishyurwa — E,Losung Ltd",
+                format!(
+                    "Muraho,\n\nItariki yo kwishyura iyi myenda iregereje cyangwa yararenze:\n\n{list}\nReba imyenda: {link}\n\nE,Losung Ltd"
+                ),
+            ),
+            _ => (
+                "Customer debts due — E,Losung Ltd",
+                format!(
+                    "Hello,\n\nThese customer debts are near their payment date or past it:\n\n{list}\nSee debts: {link}\n\nE,Losung Ltd"
+                ),
+            ),
+        };
+        OutgoingEmail {
+            to: to.into(),
+            subject: subject.into(),
+            text,
+            ..Default::default()
+        }
+    }
 
     pub fn proforma(to: &str, lang: &str, number: &str, name: &str, pdf: Vec<u8>) -> OutgoingEmail {
         let (subject, text) = match lang {

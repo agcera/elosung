@@ -249,11 +249,6 @@ function ProductCard({ product: p, showPrice }: { product: PublicProduct; showPr
       <Text style={{ fontFamily: font.bold, fontSize: 15, lineHeight: 21, color: color.ink, ...(Platform.OS === 'web' ? ({ textWrap: 'pretty' } as object) : null) }} numberOfLines={2}>
         {name}
       </Text>
-      {p.brand ? (
-        <Text style={[type.small, { color: color.muted }]} numberOfLines={1}>
-          {p.brand}
-        </Text>
-      ) : null}
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.xs, flexWrap: 'wrap' }}>
         <Badge label={p.in_stock ? t.site.inStock : t.site.outOfStock} tone={p.in_stock ? 'success' : 'neutral'} />
         {showPrice && p.price ? (

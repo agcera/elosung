@@ -21,9 +21,11 @@ use crate::{
     auth::{AuthUser, Role},
     customers::{self, CustomerInput},
     db,
+    debts::{self, InstallmentDto, InstallmentInput},
     error::{ApiError, ApiResult},
     idempotency::{self, Begin},
     pagination::{Page, PageParams, like},
+    payments::{self, PaymentPart, Receipt},
     pdf,
 };
 
@@ -79,7 +81,7 @@ pub struct SaleBatch {
     #[serde(skip)]
     pub sale_item_id: Uuid,
     pub batch_id: Uuid,
-    pub batch_no: String,
+    pub purchase_number: String,
     pub qty: Decimal,
     /// Admin only.
     #[sqlx(skip)]
@@ -92,7 +94,6 @@ pub struct SaleBatch {
 pub struct SaleLine {
     pub id: Uuid,
     pub product_id: Uuid,
-    pub sku: String,
     pub product_name_en: String,
     pub product_name_rw: String,
     pub unit: String,
@@ -132,6 +133,10 @@ pub struct SaleDto {
     pub summary: SaleSummary,
     pub items: Vec<SaleLine>,
     pub discount_requests: Vec<DiscountDto>,
+    /// The invoice total; for a draft, what it will be with the approved discount.
+    pub payable: Decimal,
+    /// When the unpaid part is due; empty for drafts and invoices paid at once.
+    pub installments: Vec<InstallmentDto>,
     pub reversal_reason: Option<String>,
 }
 
@@ -151,6 +156,10 @@ const SELECT_DISCOUNT: &str = "
            u.full_name AS requested_by_name, d.requested_at, d.decided_by, d.decided_at
       FROM discount_requests d JOIN users u ON u.id = d.requested_by";
 
+fn discount_on(subtotal: Decimal, percent: Decimal) -> Decimal {
+    round2(subtotal * percent / Decimal::from(100))
+}
+
 pub async fn load(conn: &mut PgConnection, id: Uuid, with_costs: bool) -> ApiResult<SaleDto> {
     let summary: Option<SaleSummary> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "{SELECT_SALE} WHERE s.id = $1"
@@ -160,7 +169,7 @@ pub async fn load(conn: &mut PgConnection, id: Uuid, with_costs: bool) -> ApiRes
     .await?;
     let summary = summary.ok_or(ApiError::NotFound)?;
     let mut items: Vec<SaleLine> = sqlx::query_as(
-        "SELECT si.id, si.product_id, p.sku, p.name_en AS product_name_en, p.name_rw AS product_name_rw, p.unit,
+        "SELECT si.id, si.product_id, p.name_en AS product_name_en, p.name_rw AS product_name_rw, p.unit,
                 si.qty, si.price_id, si.unit_price, si.discount_amount, si.line_total,
                 (s.status = 'DRAFT' AND NOT EXISTS (
                     SELECT 1 FROM product_prices pp WHERE pp.id = si.price_id
@@ -179,9 +188,10 @@ pub async fn load(conn: &mut PgConnection, id: Uuid, with_costs: bool) -> ApiRes
     .fetch_all(&mut *conn)
     .await?;
     let batches: Vec<SaleBatch> = sqlx::query_as(
-        "SELECT sb.sale_item_id, sb.batch_id, b.batch_no, sb.qty, sb.unit_cost_snapshot
+        "SELECT sb.sale_item_id, sb.batch_id, pu.number AS purchase_number, sb.qty, sb.unit_cost_snapshot
            FROM sale_item_batches sb JOIN sale_items si ON si.id = sb.sale_item_id JOIN batches b ON b.id = sb.batch_id
-          WHERE si.sale_id = $1 ORDER BY b.created_at, b.batch_no",
+           JOIN purchases pu ON pu.id = b.purchase_id
+          WHERE si.sale_id = $1 ORDER BY b.created_at, b.id",
     )
     .bind(id)
     .fetch_all(&mut *conn)
@@ -194,7 +204,7 @@ pub async fn load(conn: &mut PgConnection, id: Uuid, with_costs: bool) -> ApiRes
             line.batches.push(b);
         }
     }
-    let discount_requests = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+    let discount_requests: Vec<DiscountDto> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "{SELECT_DISCOUNT} WHERE d.sale_id = $1 ORDER BY d.requested_at DESC"
     )))
     .bind(id)
@@ -205,10 +215,18 @@ pub async fn load(conn: &mut PgConnection, id: Uuid, with_costs: bool) -> ApiRes
             .bind(id)
             .fetch_optional(&mut *conn)
             .await?;
+    let installments = debts::of_sale(conn, id).await?;
+    let approved = discount_requests.iter().find(|d| {
+        summary.status == "DRAFT" && d.status == "APPROVED" && d.sale_revision == summary.revision
+    });
+    let payable = summary.total
+        - approved.map_or(Decimal::ZERO, |d| discount_on(summary.subtotal, d.percent));
     Ok(SaleDto {
+        payable,
         summary,
         items,
         discount_requests,
+        installments,
         reversal_reason,
     })
 }
@@ -265,19 +283,11 @@ async fn lock_draft(conn: &mut PgConnection, user: &AuthUser, id: Uuid) -> ApiRe
 // Draft input ------------------------------------------------------------------
 
 #[derive(Deserialize, Serialize, Clone)]
-pub struct BatchPick {
-    pub batch_id: Uuid,
-    pub qty: Decimal,
-}
-
-#[derive(Deserialize, Serialize, Clone)]
 pub struct LineInput {
     pub product_id: Uuid,
     pub qty: Decimal,
     /// Converts (part of) this proforma line.
     pub proforma_item_id: Option<Uuid>,
-    /// Batches the goods physically come from. Omit to take the oldest batches first.
-    pub batches: Option<Vec<BatchPick>>,
 }
 
 #[derive(Deserialize)]
@@ -347,6 +357,57 @@ async fn resolve_customer(
     }
 }
 
+/// Assigns a sale line to the store's oldest batches of the product. `used` holds what earlier
+/// lines of the same sale already took from each batch.
+async fn take_oldest(
+    conn: &mut PgConnection,
+    store: Uuid,
+    item: Uuid,
+    product: Uuid,
+    qty: Decimal,
+    used: &mut HashMap<Uuid, Decimal>,
+) -> ApiResult<()> {
+    let stock: Vec<(Uuid, Decimal, Decimal)> = sqlx::query_as(
+        "SELECT ss.batch_id, ss.quantity, b.landed_unit_cost FROM store_stock ss JOIN batches b ON b.id = ss.batch_id
+          WHERE ss.store_id = $1 AND b.product_id = $2 AND ss.quantity > 0
+          ORDER BY b.created_at, b.id",
+    )
+    .bind(store)
+    .bind(product)
+    .fetch_all(&mut *conn)
+    .await?;
+    let mut left = qty;
+    for (batch, in_stock, cost) in stock {
+        if left.is_zero() {
+            break;
+        }
+        let taken = used.entry(batch).or_default();
+        let take = left.min(in_stock - *taken);
+        if take <= Decimal::ZERO {
+            continue;
+        }
+        *taken += take;
+        left -= take;
+        sqlx::query(
+            "INSERT INTO sale_item_batches (sale_item_id, batch_id, qty, unit_cost_snapshot, net_revenue)
+             VALUES ($1, $2, $3, $4, 0)",
+        )
+        .bind(item)
+        .bind(batch)
+        .bind(take)
+        .bind(cost)
+        .execute(&mut *conn)
+        .await?;
+    }
+    if left > Decimal::ZERO {
+        return Err(ApiError::conflict(
+            "insufficient_stock",
+            "not enough stock in this store",
+        ));
+    }
+    Ok(())
+}
+
 /// Inserts lines with their batch allocations and refreshes the draft totals.
 async fn write_items(
     conn: &mut PgConnection,
@@ -402,73 +463,6 @@ async fn write_items(
             }
         };
 
-        // Batches available in the store for this product, oldest first.
-        let stock: Vec<(Uuid, Decimal, Decimal)> = sqlx::query_as(
-            "SELECT ss.batch_id, ss.quantity, b.landed_unit_cost FROM store_stock ss JOIN batches b ON b.id = ss.batch_id
-              WHERE ss.store_id = $1 AND b.product_id = $2 AND ss.quantity > 0
-              ORDER BY b.created_at, b.batch_no",
-        )
-        .bind(store)
-        .bind(line.product_id)
-        .fetch_all(&mut *conn)
-        .await?;
-        let free = |batch: Uuid, qty: Decimal, used: &HashMap<Uuid, Decimal>| {
-            qty - used.get(&batch).copied().unwrap_or_default()
-        };
-
-        let mut picks: Vec<(Uuid, Decimal, Decimal)> = Vec::new();
-        match &line.batches {
-            Some(chosen) => {
-                let mut total = Decimal::ZERO;
-                for pick in chosen {
-                    check_qty(pick.qty, "batches.qty")?;
-                    let Some((_, qty, cost)) = stock.iter().find(|(b, _, _)| *b == pick.batch_id)
-                    else {
-                        return Err(ApiError::conflict(
-                            "batch_unavailable",
-                            "a chosen batch is not in stock at this store for this product",
-                        ));
-                    };
-                    if free(pick.batch_id, *qty, &used) < pick.qty {
-                        return Err(ApiError::conflict(
-                            "insufficient_stock",
-                            "not enough stock in a chosen batch",
-                        ));
-                    }
-                    *used.entry(pick.batch_id).or_default() += pick.qty;
-                    picks.push((pick.batch_id, pick.qty, *cost));
-                    total += pick.qty;
-                }
-                if total != line.qty {
-                    return Err(ApiError::validation(
-                        "allocation_mismatch",
-                        "batches",
-                        "batch quantities must add up to the line quantity",
-                    ));
-                }
-            }
-            None => {
-                let mut left = line.qty;
-                for (batch, qty, cost) in &stock {
-                    if left.is_zero() {
-                        break;
-                    }
-                    let take = left.min(free(*batch, *qty, &used));
-                    if take > Decimal::ZERO {
-                        *used.entry(*batch).or_default() += take;
-                        picks.push((*batch, take, *cost));
-                        left -= take;
-                    }
-                }
-                if left > Decimal::ZERO {
-                    return Err(ApiError::conflict(
-                        "insufficient_stock",
-                        "not enough stock in this store",
-                    ));
-                }
-            }
-        }
-
         let gross = round2(line.qty * unit_price);
         subtotal += gross;
         let item: Uuid = sqlx::query_scalar(
@@ -484,18 +478,7 @@ async fn write_items(
         .bind(gross)
         .fetch_one(&mut *conn)
         .await?;
-        for (batch, qty, cost) in picks {
-            sqlx::query(
-                "INSERT INTO sale_item_batches (sale_item_id, batch_id, qty, unit_cost_snapshot, net_revenue)
-                 VALUES ($1, $2, $3, $4, 0)",
-            )
-            .bind(item)
-            .bind(batch)
-            .bind(qty)
-            .bind(cost)
-            .execute(&mut *conn)
-            .await?;
-        }
+        take_oldest(conn, store, item, line.product_id, line.qty, &mut used).await?;
     }
     sqlx::query(
         "UPDATE sales SET subtotal = $2, discount_percent = 0, discount_amount = 0, total = $2 WHERE id = $1",
@@ -887,11 +870,15 @@ async fn reject_discount(
 
 #[derive(Deserialize, Serialize)]
 pub struct PostInput {
-    /// Staff confirm the goods handed over match the allocated batches.
-    pub batches_confirmed: bool,
     /// Required when a converted proforma line was quoted at a different price.
     #[serde(default)]
     pub accept_quote_price_changes: bool,
+    /// What the customer pays now, one part per method. Empty when nothing is paid yet.
+    #[serde(default)]
+    pub payments: Vec<PaymentPart>,
+    /// When the rest will be paid; required unless the invoice is paid in full.
+    #[serde(default)]
+    pub installments: Vec<InstallmentInput>,
 }
 
 /// Splits `total` over `weights` proportionally; rounding remainders go to the last share.
@@ -912,8 +899,9 @@ fn respond(status: StatusCode, body: serde_json::Value) -> Response {
     (status, Json(body)).into_response()
 }
 
-/// Posts a draft as an invoice: applies the approved discount, deducts stock from the
-/// allocated batches and assigns the INV number, all in one transaction.
+/// Posts a draft as an invoice: applies the approved discount, deducts stock from the oldest
+/// batches, assigns the INV number, records what is paid now and dates the rest, all in one
+/// transaction.
 /// Send an `Idempotency-Key` header so retries cannot post twice.
 async fn post_sale(
     State(state): State<AppState>,
@@ -934,13 +922,7 @@ async fn post_sale(
     }
 
     let (store, revision) = lock_draft(&mut tx, &user, id).await?;
-    if !req.batches_confirmed {
-        return Err(ApiError::validation(
-            "batches_not_confirmed",
-            "batches_confirmed",
-            "confirm the goods match the allocated batches",
-        ));
-    }
+    let paid = payments::check_parts(&req.payments)?;
     let pending: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM discount_requests WHERE sale_id = $1 AND status = 'PENDING')",
     )
@@ -990,17 +972,29 @@ async fn post_sale(
     .await?
     .unwrap_or_default();
 
-    let lines: Vec<(Uuid, Decimal, Decimal)> =
-        sqlx::query_as("SELECT id, qty, unit_price FROM sale_items WHERE sale_id = $1 ORDER BY id")
-            .bind(id)
-            .fetch_all(&mut *tx)
-            .await?;
-    let gross: Vec<Decimal> = lines.iter().map(|(_, q, p)| round2(*q * *p)).collect();
+    let lines: Vec<(Uuid, Uuid, Decimal, Decimal)> = sqlx::query_as(
+        "SELECT id, product_id, qty, unit_price FROM sale_items WHERE sale_id = $1 ORDER BY id",
+    )
+    .bind(id)
+    .fetch_all(&mut *tx)
+    .await?;
+    // Other sales may have emptied the batches the draft was assigned to.
+    sqlx::query(
+        "DELETE FROM sale_item_batches WHERE sale_item_id IN (SELECT id FROM sale_items WHERE sale_id = $1)",
+    )
+    .bind(id)
+    .execute(&mut *tx)
+    .await?;
+    let mut used = HashMap::new();
+    for (item, product, qty, _) in &lines {
+        take_oldest(&mut tx, store, *item, *product, *qty, &mut used).await?;
+    }
+    let gross: Vec<Decimal> = lines.iter().map(|(_, _, q, p)| round2(*q * *p)).collect();
     let subtotal: Decimal = gross.iter().copied().sum();
-    let discount = round2(subtotal * percent / Decimal::from(100));
+    let discount = discount_on(subtotal, percent);
     let line_discounts = split(discount, &gross);
 
-    for (((item, _, _), g), d) in lines.iter().zip(&gross).zip(&line_discounts) {
+    for (((item, ..), g), d) in lines.iter().zip(&gross).zip(&line_discounts) {
         let net = *g - *d;
         sqlx::query("UPDATE sale_items SET discount_amount = $2, line_total = $3 WHERE id = $1")
             .bind(item)
@@ -1057,6 +1051,29 @@ async fn post_sale(
     .bind(subtotal - discount)
     .execute(&mut *tx)
     .await?;
+
+    let total = subtotal - discount;
+    if paid > total {
+        return Err(ApiError::conflict(
+            "overpayment",
+            format!("the invoice total is {total}; record at most that amount"),
+        ));
+    }
+    if !req.payments.is_empty() {
+        let customer: Uuid = sqlx::query_scalar("SELECT customer_id FROM sales WHERE id = $1")
+            .bind(id)
+            .fetch_one(&mut *tx)
+            .await?;
+        let receipt = Receipt {
+            customer,
+            store,
+            paid_at: Utc::now(),
+            notes: None,
+            recorded_by: user.id,
+        };
+        payments::record(&mut tx, &receipt, &req.payments, &[(id, paid)]).await?;
+    }
+    debts::schedule(&mut tx, user.id, &[(id, total - paid)], &req.installments).await?;
 
     let dto = load(&mut tx, id, user.is_admin()).await?;
     let body = serde_json::to_value(&dto).map_err(anyhow::Error::from)?;

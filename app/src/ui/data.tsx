@@ -1,12 +1,14 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { Children, createContext, useEffect, useState, type ReactNode } from 'react';
 import { Animated, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { errorText } from '../errors';
 import { fill, useI18n } from '../i18n';
 import { useReducedMotion } from '../public/motion';
-import { color, elevation, font, radius, space, touch, type } from '../theme';
+import { color, control, elevation, font, radius, space, touch, type } from '../theme';
+import { Icon } from './icons';
 import { Banner, Button, Card, Field } from './kit';
+import { useLayoutKind } from './layout';
 
 export type Tone = 'neutral' | 'info' | 'success' | 'warning' | 'danger';
 
@@ -60,12 +62,12 @@ export function Row({
   badge,
   onPress,
 }: {
-  title: string;
-  subtitle?: string | null;
+  title: ReactNode;
+  subtitle?: ReactNode;
   /** Free text (description, reason) shown last on one line; open the row for the full text. */
   note?: string | null;
   value?: string;
-  detail?: string | null;
+  detail?: ReactNode;
   badge?: ReactNode;
   onPress?: () => void;
 }) {
@@ -89,7 +91,7 @@ export function Row({
       <View style={{ alignItems: 'flex-end', gap: 4 }}>
         {value ? <Text style={[type.body, styles.num, { color: color.ink, fontFamily: font.semibold }]}>{value}</Text> : null}
         {detail ? <Text style={[type.small, { color: color.muted }]}>{detail}</Text> : null}
-        {badge}
+        {badge ? <View>{badge}</View> : null}
       </View>
     </>
   );
@@ -127,6 +129,193 @@ export function ListBody<T>({
   if (query.isError && !items) return <ErrorRetry error={query.error} onRetry={() => query.refetch()} />;
   if (!items?.length) return <Text style={[type.body, { color: color.muted }]}>{empty ?? t.common.empty}</Text>;
   return <View style={styles.list}>{items.map(render)}</View>;
+}
+
+export type Column<T> = {
+  key: string;
+  label: string;
+  cell: (item: T) => ReactNode;
+  right?: boolean;
+  /** Share of the width; 1 by default. */
+  flex?: number;
+};
+
+/** One product line inside a form section, with its remove button. */
+export function LineBox({ title, onRemove, children }: { title: string; onRemove?: () => void; children: ReactNode }) {
+  const { t } = useI18n();
+  return (
+    <View style={styles.lineBox}>
+      <View style={styles.sectionHead}>
+        <Text style={[type.body, { color: color.ink, fontFamily: font.semibold, flexShrink: 1 }]}>{title}</Text>
+        {onRemove ? <Button small variant="ghost" label={t.common.remove} onPress={onRemove} /> : null}
+      </View>
+      {children}
+    </View>
+  );
+}
+
+/** Text of a table cell; used directly when a cell needs a tone or nested text. */
+export function CellText({ children, right, lead, tone }: { children: ReactNode; right?: boolean; lead?: boolean; tone?: Tone }) {
+  return (
+    <Text
+      numberOfLines={2}
+      style={[type.body, styles.cellText, { textAlign: right ? 'right' : 'left' }, right && styles.num, lead && styles.cellLead, tone && { color: tones[tone].fg }]}
+    >
+      {children}
+    </Text>
+  );
+}
+
+/** A list as a table on tablets and desktops, and as `row`s on phones. */
+export function TableList<T>({
+  query,
+  items,
+  columns,
+  row,
+  keyOf,
+  onPress,
+  empty,
+}: {
+  query: { isPending: boolean; isError: boolean; error: unknown; refetch: () => unknown };
+  items: T[] | undefined;
+  columns: Column<T>[];
+  row: (item: T) => ReactNode;
+  keyOf: (item: T) => string | number;
+  onPress?: (item: T) => void;
+  empty?: string;
+}) {
+  const phone = useLayoutKind() === 'phone';
+  if (phone || !items?.length) return <ListBody query={query} items={items} render={row} empty={empty} />;
+  const cells = (item: T) =>
+    columns.map((c, i) => {
+      const content = c.cell(item);
+      const box: ViewStyle = { flex: c.flex ?? 1, alignItems: c.right ? 'flex-end' : 'flex-start', minWidth: 0 };
+      return (
+        <View key={c.key} role="cell" style={box}>
+          {typeof content === 'string' || typeof content === 'number' ? (
+            <CellText right={c.right} lead={i === 0}>
+              {content}
+            </CellText>
+          ) : (
+            content
+          )}
+        </View>
+      );
+    });
+  return (
+    <View style={styles.list} role="table">
+      <View role="row" style={[styles.tableRow, styles.tableHead]}>
+        {columns.map((c) => (
+          <Text
+            key={c.key}
+            role="columnheader"
+            numberOfLines={1}
+            style={[type.small, { flex: c.flex ?? 1, color: color.muted, fontFamily: font.semibold, textAlign: c.right ? 'right' : 'left' }]}
+          >
+            {c.label}
+          </Text>
+        ))}
+      </View>
+      {items.map((item) =>
+        onPress ? (
+          <Pressable
+            key={keyOf(item)}
+            role="row"
+            onPress={() => onPress(item)}
+            style={(state) => [
+              styles.tableRow,
+              rowMotion,
+              (state as { hovered?: boolean }).hovered && { backgroundColor: color.canvas },
+              state.pressed && { backgroundColor: color.brandTint },
+            ]}
+          >
+            {cells(item)}
+          </Pressable>
+        ) : (
+          <View key={keyOf(item)} role="row" style={styles.tableRow}>
+            {cells(item)}
+          </View>
+        ),
+      )}
+    </View>
+  );
+}
+
+/** True for pickers and dates inside a wide `FilterBar`, which then show their label inside the control. */
+export const FilterContext = createContext(false);
+
+/** Search input with its icon; the label is read by screen readers only. */
+export function SearchField({ label, hint, value, onChange }: { label: string; hint?: string; value: string; onChange: (v: string) => void }) {
+  return (
+    <View style={{ justifyContent: 'center' }}>
+      <Field label={label} hideLabel placeholder={hint ?? label} value={value} onChangeText={onChange} autoCorrect={false} style={{ paddingLeft: 40 }} />
+      <View style={styles.searchIcon}>
+        <Icon name="search" size={18} color={color.muted} />
+      </View>
+    </View>
+  );
+}
+
+/** Search and filters of a list in one compact strip; on phones the filters fold behind a button. */
+export function FilterBar({
+  search,
+  onSearch,
+  hint,
+  active = 0,
+  children,
+  footer,
+}: {
+  search?: string;
+  onSearch?: (v: string) => void;
+  hint?: string;
+  /** How many filters are set, shown on the phone button. */
+  active?: number;
+  children?: ReactNode;
+  footer?: ReactNode;
+}) {
+  const { t } = useI18n();
+  const phone = useLayoutKind() === 'phone';
+  const [open, setOpen] = useState(false);
+  const filters = Children.toArray(children);
+  const folds = phone && !!onSearch;
+  const list = phone ? (
+    <View style={styles.filterGrid}>
+      {filters.map((f, i) => (
+        <View key={i} style={styles.filterCell}>
+          {f}
+        </View>
+      ))}
+    </View>
+  ) : (
+    <FilterContext.Provider value={true}>
+      <View style={styles.filterItems}>{filters}</View>
+    </FilterContext.Provider>
+  );
+  return (
+    <Card style={{ padding: space.md, gap: space.md }}>
+      <View style={[styles.filterItems, phone && !onSearch && { flexDirection: 'column', flexWrap: 'nowrap', alignItems: 'stretch' }]}>
+        {onSearch ? (
+          <View style={{ flexGrow: 1, flexShrink: 1, flexBasis: phone ? 160 : 240, maxWidth: phone ? undefined : 420 }}>
+            <SearchField label={t.common.search} hint={hint} value={search ?? ''} onChange={onSearch} />
+          </View>
+        ) : null}
+        {folds && filters.length ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ expanded: open }}
+            onPress={() => setOpen((v) => !v)}
+            style={[styles.filterToggle, (open || active > 0) && { borderColor: color.brand, backgroundColor: color.brandTint }]}
+          >
+            <Icon name="filter" size={18} color={color.brand} />
+            <Text style={[type.label, { color: color.brand }]}>{active ? `${t.common.filters} (${active})` : t.common.filters}</Text>
+          </Pressable>
+        ) : null}
+        {!folds && filters.length ? list : null}
+      </View>
+      {folds && open ? list : null}
+      {footer}
+    </Card>
+  );
 }
 
 /** Pulsing grey block standing in for content that is loading. */
@@ -214,12 +403,12 @@ export function Section({ title, action, children, style }: { title?: string; ac
   );
 }
 
-export function KV({ label, value, strong }: { label: string; value: ReactNode; strong?: boolean }) {
+export function KV({ label, value, strong, tone }: { label: string; value: ReactNode; strong?: boolean; tone?: Tone }) {
   return (
     <View style={styles.kv}>
       <Text style={[type.body, { color: color.muted, flexShrink: 0 }]}>{label}</Text>
       {typeof value === 'string' || typeof value === 'number' ? (
-        <Text style={[type.body, styles.num, { color: color.ink, textAlign: 'right', flexShrink: 1, fontFamily: strong ? font.bold : font.body }]}>
+        <Text style={[type.body, styles.num, { color: tone ? tones[tone].fg : color.ink, textAlign: 'right', flexShrink: 1, fontFamily: strong ? font.bold : font.body }]}>
           {value}
         </Text>
       ) : (
@@ -242,7 +431,8 @@ export function Segmented<V extends string>({
 }: {
   label?: string;
   value: V;
-  options: { value: V; label: string }[];
+  /** `danger` shows the option in red, for debts. */
+  options: { value: V; label: string; danger?: boolean }[];
   onChange: (v: V) => void;
 }) {
   return (
@@ -251,15 +441,16 @@ export function Segmented<V extends string>({
       <View accessibilityRole="radiogroup" accessibilityLabel={label} style={styles.chips}>
         {options.map((o) => {
           const on = o.value === value;
+          const main = o.danger ? color.danger : color.brand;
           return (
             <Pressable
               key={o.value}
               accessibilityRole="radio"
               accessibilityState={{ checked: on }}
               onPress={() => onChange(o.value)}
-              style={[styles.chip, on && { backgroundColor: color.brand, borderColor: color.brand }]}
+              style={[styles.chip, o.danger && { borderColor: color.danger }, on && { backgroundColor: main, borderColor: main }]}
             >
-              <Text style={[type.label, { color: on ? '#FFFFFF' : color.text }]}>{o.label}</Text>
+              <Text style={[type.label, { color: on ? '#FFFFFF' : o.danger ? color.danger : color.text }]}>{o.label}</Text>
             </Pressable>
           );
         })}
@@ -278,18 +469,18 @@ export function ReverseButton({ label, blocked, onPress }: { label: string; bloc
   );
 }
 
-export function Check({ label, value, onChange }: { label: string; value: boolean; onChange: (v: boolean) => void }) {
+export function Check({ label, value, onChange, tint }: { label: string; value: boolean; onChange: (v: boolean) => void; tint?: string }) {
   return (
     <Pressable
       accessibilityRole="checkbox"
       accessibilityState={{ checked: value }}
       onPress={() => onChange(!value)}
-      style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, minHeight: touch }}
+      style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, minHeight: control }}
     >
       <View style={[styles.box, value && { backgroundColor: color.brand, borderColor: color.brand }]}>
         {value ? <Text style={{ color: '#fff', fontFamily: font.bold, lineHeight: 16 }}>✓</Text> : null}
       </View>
-      <Text style={[type.body, { color: color.text, flexShrink: 1 }]}>{label}</Text>
+      <Text style={[type.body, { color: tint ?? color.text, flexShrink: 1 }]}>{label}</Text>
     </Pressable>
   );
 }
@@ -300,14 +491,14 @@ export function Sheet({ visible, title, onClose, children }: { visible: boolean;
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <View style={styles.backdrop}>
-        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel={t.common.cancel} />
+        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel={t.common.close} />
         <View style={styles.sheet} accessibilityViewIsModal>
           <SafeAreaView edges={['bottom']} style={{ gap: space.md, flexShrink: 1 }}>
             <View style={styles.sectionHead}>
               <Text style={[type.heading, { color: color.ink, flexShrink: 1 }]} accessibilityRole="header">
                 {title}
               </Text>
-              <Button variant="ghost" label={t.common.cancel} onPress={onClose} />
+              <Button small variant="ghost" label={t.common.close} onPress={onClose} />
             </View>
             <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: space.md }}>
               {children}
@@ -373,6 +564,34 @@ const styles = StyleSheet.create({
     backgroundColor: color.surface,
   },
   list: { borderRadius: radius.md, borderWidth: 1, borderColor: color.border, overflow: 'hidden', backgroundColor: color.surface, ...elevation },
+  lineBox: { gap: space.sm, padding: space.md, borderWidth: 1, borderColor: color.border, borderRadius: radius.md },
+  tableRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.xl,
+    paddingVertical: 10,
+    paddingHorizontal: space.lg,
+    minHeight: 46,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: color.border,
+  },
+  tableHead: { minHeight: 38, paddingVertical: space.sm, backgroundColor: color.canvas },
+  cellText: { fontSize: 14, lineHeight: 20, color: color.text },
+  cellLead: { color: color.ink, fontFamily: font.semibold },
+  filterItems: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: space.lg, rowGap: space.sm, flexShrink: 1 },
+  filterGrid: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-end', gap: space.md },
+  filterCell: { flexGrow: 1, flexShrink: 1, flexBasis: 130, minWidth: 0 },
+  filterToggle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    minHeight: control,
+    paddingHorizontal: space.md,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: color.border,
+  },
+  searchIcon: { position: 'absolute', left: 12, pointerEvents: 'none' },
   num: { fontVariant: ['tabular-nums'] },
   sectionHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.md },
   kv: { flexDirection: 'row', justifyContent: 'space-between', gap: space.lg, paddingVertical: 2 },

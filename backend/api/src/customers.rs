@@ -8,6 +8,7 @@ use axum::{
     routing::{get, post},
 };
 use chrono::{DateTime, Utc};
+use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use sqlx::PgConnection;
 use uuid::Uuid;
@@ -44,11 +45,14 @@ pub struct CustomerDto {
     /// NONE, INVITED (activation pending) or ACTIVE.
     pub login_status: String,
     pub created_at: DateTime<Utc>,
+    /// Balance over every store; not shown to marketers.
+    pub debt: Option<Decimal>,
 }
 
 const SELECT_CUSTOMER: &str = "
     SELECT c.id, c.full_name, c.company_name, c.phone, c.tin, c.location, c.email, c.is_active, c.created_at,
-           CASE WHEN u.id IS NULL THEN 'NONE' WHEN u.login_enabled THEN 'ACTIVE' ELSE 'INVITED' END AS login_status
+           CASE WHEN u.id IS NULL THEN 'NONE' WHEN u.login_enabled THEN 'ACTIVE' ELSE 'INVITED' END AS login_status,
+           (SELECT coalesce(sum(ib.balance), 0) FROM invoice_balances ib WHERE ib.customer_id = c.id)::numeric(18,2) AS debt
       FROM customers c LEFT JOIN users u ON u.id = c.user_id";
 
 #[derive(Deserialize, Clone, Default)]
@@ -128,6 +132,9 @@ pub async fn insert(
 pub struct ListQuery {
     /// Matches name, company, phone, TIN or email.
     pub q: Option<String>,
+    /// First letter of the name the list is sorted by.
+    pub letter: Option<char>,
+    pub with_debt: Option<bool>,
     pub include_inactive: Option<bool>,
     pub page: Option<i64>,
     pub per_page: Option<i64>,
@@ -143,27 +150,41 @@ async fn list(
         page: f.page,
         per_page: f.per_page,
     };
+    let with_debt = f.with_debt.unwrap_or(false);
+    if with_debt {
+        user.require(EDITORS)?;
+    }
+    let letter = f.letter.map(|l| l.to_lowercase().to_string());
     let search = like(&f.q);
     let filter = "WHERE (c.is_active OR $1)
                     AND ($2::text IS NULL OR lower(c.full_name) LIKE $2 OR lower(coalesce(c.company_name, '')) LIKE $2
-                         OR c.phone LIKE $2 OR lower(coalesce(c.tin, '')) LIKE $2 OR lower(coalesce(c.email, '')) LIKE $2)";
+                         OR c.phone LIKE $2 OR lower(coalesce(c.tin, '')) LIKE $2 OR lower(coalesce(c.email, '')) LIKE $2)
+                    AND ($3::text IS NULL OR left(lower(coalesce(c.company_name, c.full_name)), 1) = $3)
+                    AND (NOT $4 OR EXISTS (SELECT 1 FROM invoice_balances ib WHERE ib.customer_id = c.id AND ib.balance > 0))";
     let inactive = f.include_inactive.unwrap_or(false) && user.is_admin();
     let total: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT count(*) FROM customers c {filter}"
     )))
     .bind(inactive)
     .bind(&search)
+    .bind(&letter)
+    .bind(with_debt)
     .fetch_one(&state.db)
     .await?;
-    let items = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-        "{SELECT_CUSTOMER} {filter} ORDER BY lower(coalesce(c.company_name, c.full_name)), lower(c.full_name) LIMIT $3 OFFSET $4"
+    let mut items: Vec<CustomerDto> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "{SELECT_CUSTOMER} {filter} ORDER BY lower(coalesce(c.company_name, c.full_name)), lower(c.full_name) LIMIT $5 OFFSET $6"
     )))
     .bind(inactive)
     .bind(&search)
+    .bind(&letter)
+    .bind(with_debt)
     .bind(pg.per_page())
     .bind(pg.offset())
     .fetch_all(&state.db)
     .await?;
+    if user.role == Role::Marketer {
+        items.iter_mut().for_each(|c| c.debt = None);
+    }
     Ok(Json(pg.wrap(items, total)))
 }
 
@@ -173,7 +194,11 @@ async fn get_one(
     Path(id): Path<Uuid>,
 ) -> ApiResult<Json<CustomerDto>> {
     user.require(READERS)?;
-    Ok(Json(load(&mut *state.db.acquire().await?, id).await?))
+    let mut dto = load(&mut *state.db.acquire().await?, id).await?;
+    if user.role == Role::Marketer {
+        dto.debt = None;
+    }
+    Ok(Json(dto))
 }
 
 /// Marketers register customers only while issuing a proforma (see `proformas`).

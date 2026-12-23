@@ -25,7 +25,7 @@ Test files are under `backend/api/tests/`; "db" = `db_rules.rs`, "auth" = `auth_
 | Store manager: one store, no cost/profit | Changed / Done | Several managers per store (§5b); stock `manager_sees_only_their_store_and_no_costs`; reports `managers_see_only_their_store_and_no_cost` |
 | Manager sees all customers' debts across stores | Done | reports `debts_are_aged_and_visible_to_every_manager` |
 | Manager acknowledges incoming transfers | Changed | Transfers are one-step, admin only (§5b) |
-| Marketer: own proformas, aggregate stock, no sales/payments/reports | Done | proforma `only_marketers_issue_and_each_sees_only_their_own`; sales `manager_posts_invoice_from_own_store_once` (marketer 403) |
+| Marketer: own proformas, aggregate stock, no sales/payments/reports | Changed / Done | Admins, managers and marketers all issue and see every proforma (client review 2026-12-23); proforma `staff_issue_proformas_and_see_all_of_them`; sales `manager_posts_invoice_from_own_store_once` (marketer 403) |
 | Marketer creates a customer only inside a proforma | Done | App: new proforma with a new customer (not run in a browser) |
 | Customer is a user; login only with verified email; same record later | Done | proforma `customer_with_email_can_be_invited_and_sign_in`; auth `user_cannot_log_in_before_activation` |
 | Customer sees only own invoices | Done | sales `customer_sees_own_invoices_and_pdf_renders` |
@@ -46,20 +46,23 @@ Test files are under `backend/api/tests/`; "db" = `db_rules.rs`, "auth" = `auth_
 
 | Requirement | Status | Evidence / note |
 |---|---|---|
-| Receipt into main store, one batch per lot, landed cost | Done | db `purchases_must_go_to_main_store`, `landed_cost_includes_extra_cost`; stock `purchase_receives_into_main_with_numbered_batches_and_landed_cost` |
-| Batch labels / barcodes | Done | proforma `batch_labels_render_for_admin_and_own_store_manager` |
+| Receipt into main store, one batch per product per purchase, landed cost | Done | db `purchases_must_go_to_main_store`, `a_product_has_one_batch_per_purchase`, `landed_cost_includes_extra_cost`; stock `purchase_receives_into_main_with_number_and_landed_cost`, `purchase_validation_rejects_bad_input`. Batches are internal; screens show the purchase |
+| SKU, product barcode, brand | Changed | Removed (client review 2026-12-23); product names are unique, stock `product_needs_a_price_and_a_unique_name` |
+| Main store only receives and distributes | Done | No sales, payments or expenses there; sales `main_store_takes_no_sales_payments_or_expenses` |
+| New selling price while purchasing | Done | stock `purchase_can_change_the_selling_price_and_defaults_to_today` |
+| Purchase labels with the purchase number as barcode | Done | proforma `batch_labels_render_for_admin_and_own_store_manager` |
 | Posted receipts immutable; controlled reversal | Done | stock `reversing_a_purchase_removes_its_stock_unless_already_moved` |
 | Transfers in every direction, never negative | Done | db `transfers_move_stock_in_every_direction`, `transfer_cannot_exceed_source_stock` |
 | DRAFT → IN_TRANSIT → RECEIVED | Changed | One-step admin transfer (§5b) |
 | Adjustments need admin, reason and batch | Done | stock `adjustments_need_admin_reason_and_available_stock` |
-| FIFO suggestion with staff confirmation | Done | sales `draft_takes_oldest_batches_first_and_checks_stock`, `batches_not_confirmed` check |
+| FIFO suggestion with staff confirmation | Changed | Oldest stock is taken automatically, without confirmation; sales `draft_takes_oldest_batches_first_and_checks_stock` |
 | Concurrent sales cannot oversell | Done | sales `concurrent_posts_cannot_oversell` |
 
 ## Proformas, sales, discounts, payments
 
 | Requirement | Status | Evidence / note |
 |---|---|---|
-| Proforma with price and availability snapshot, PDF en/rw | Done | proforma `marketer_issues_proforma_with_price_and_availability_snapshot`, `proforma_pdf_renders_in_both_languages` |
+| Proforma with price and availability snapshot, PDF en/rw laid out like the company's delivery-note pad | Done | proforma `marketer_issues_proforma_with_price_and_availability_snapshot`, `proforma_pdf_renders_in_both_languages` |
 | Shortage warning but issuance allowed | Done | Snapshot test above; app shortage hint |
 | Status derived: pending, partial, converted, expired, cancelled | Done | proforma `past_validity_shows_expired`, `issuer_or_admin_can_cancel_once`; sales `converting_a_proforma_line_blocks_its_cancellation` |
 | Sale lines linked to proforma lines | Done | `proforma_item_id`; app "Make a sale from this" |
@@ -68,6 +71,8 @@ Test files are under `backend/api/tests/`; "db" = `db_rules.rs`, "auth" = `auth_
 | Posted sales immutable; admin full reversal | Done | db `posted_sale_deducts_stock_and_becomes_immutable`, `sale_reversal_restores_stock` |
 | Reversal needs payments reversed first | Done | db `sale_with_live_payment_cannot_be_reversed` |
 | Payments across stores, oldest first, no overpay, same customer | Done | db `payment_settles_debt_across_invoices`, `payment_rejects_overpayment`, `payment_rejects_other_customers_invoice` |
+| Payment taken with the invoice, several methods, dated debt | Done | sales `sale_is_paid_by_several_methods_and_the_rest_is_dated`; app sale and payment form tests; e2e flows |
+| Debt alerts and reminder emails | Done | sales `due_debts_alert_staff_and_email_each_person_once`; checked hourly from 07:00 Kigali while the API runs (the timer itself has no test) |
 | Payment reversal reopens balances | Done | sales `payments_settle_oldest_invoices_and_block_reversal` |
 | Idempotency for receipts, transfers, sales, payments | Done | sales `manager_posts_invoice_from_own_store_once`, `payments_settle_oldest_invoices_and_block_reversal`, `retried_purchase_and_transfer_do_not_duplicate` |
 
@@ -77,7 +82,9 @@ Test files are under `backend/api/tests/`; "db" = `db_rules.rs`, "auth" = `auth_
 |---|---|---|
 | Sales, stock, debts, payments, profit (+ expenses) reports with PDF and XLSX | Done | reports `reports_export_to_xlsx_and_pdf`, `profit_subtracts_batch_cost_and_expenses_for_admin_only` |
 | Stock movements | Done | `/stock/movements` screen and API |
-| Purchases, proformas, marketing performance, store comparison reports | Done | `reports.rs`; `reports_api.rs::purchase_proforma_marketing_and_store_reports_for_admin_only`; e2e store comparison |
+| Purchases, proformas, marketing performance, full business report (replaces store comparison) | Done | `reports.rs`; `reports_api.rs::purchase_proforma_marketing_and_store_reports_for_admin_only`; e2e business report |
+| Every report can be grouped by day | Done | reports `every_report_groups_by_day_with_the_same_totals` |
+| Search by document number | Done | sales `search_by_code_finds_only_what_the_role_may_open`; e2e flows |
 | Batch profitability | Done | `batch_profit` view; reports profit |
 | Reversed transactions excluded from totals | Done | reports `reversed_sales_and_voided_expenses_leave_profit` |
 | Role-scoped dashboard with live data | Done | reports `dashboard_is_scoped_by_role` |
@@ -110,5 +117,5 @@ Test files are under `backend/api/tests/`; "db" = `db_rules.rs`, "auth" = `auth_
 | Deployment, backup/restore, SMTP docs | Done | `docs/deploy.md`, `docs/backup-restore.md`, `docs/email.md` |
 | Web build, Android debug APK, iOS simulator build | Done | Plan, phase 7d |
 | Test coverage | Done | Measured 2026-12-13: backend 86% of lines (`cargo llvm-cov`); app jest 24% of lines (most screens are covered by e2e, which is not measured). Reports uploaded by CI |
-| Frontend unit, component and e2e tests | Done | jest: 8 files, 31 tests, including the sale, payment, proforma, purchase and product forms; Playwright `app/e2e/` (14 tests, 19 runs: 4 signed-out, 5 admin at desktop and phone sizes, 5 role-by-role business flows); e2e runs in CI |
+| Frontend unit, component and e2e tests | Done | jest: 9 files, 48 tests, including the sale, payment, proforma, purchase and product forms; Playwright `app/e2e/` (15 tests, 21 runs: 4 signed-out, 6 admin at desktop and phone sizes, 5 role-by-role business flows); e2e runs in CI |
 | Release signing, store distribution, hosting | Owner | Apple / Google accounts, signing keys, server, domain |

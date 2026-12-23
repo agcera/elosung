@@ -54,7 +54,7 @@ async fn setup(pool: PgPool) -> Fx {
         .post(
             "/products",
             &admin,
-            json!({ "category_id": id(&cat.body), "sku": "sock-1", "name_en": "Socket", "name_rw": "Soketi",
+            json!({ "category_id": id(&cat.body), "name_en": "Socket", "name_rw": "Soketi",
                     "unit": "pc", "min_stock": "20", "price": "3000" }),
         )
         .await;
@@ -83,8 +83,8 @@ async fn purchase(fx: &Fx, qty: &str, unit_cost: &str, extra: &str) -> Value {
         .post(
             "/purchases",
             &fx.admin,
-            json!({ "supplier_id": fx.supplier, "purchase_date": "2026-12-01", "arrival_date": "2026-12-03",
-                    "items": [{ "product_id": fx.product, "qty": qty, "unit_cost": unit_cost, "extra_cost": extra }] }),
+            json!({ "supplier_id": fx.supplier, "purchase_date": "2026-12-01",
+                    "items": [{ "product_id": fx.product, "qty": qty, "unit_cost": unit_cost, "extra_unit_cost": extra }] }),
         )
         .await;
     assert_eq!(res.status, StatusCode::CREATED, "{:?}", res.body);
@@ -123,12 +123,11 @@ async fn assert_ledger_consistent(pool: &PgPool) {
 // Catalogue ------------------------------------------------------------------
 
 #[sqlx::test(migrator = "elosung_api::MIGRATOR")]
-async fn product_has_current_price_and_unique_sku(pool: PgPool) {
+async fn product_needs_a_price_and_a_unique_name(pool: PgPool) {
     let fx = setup(pool).await;
     let p =
         fx.a.get(&format!("/products/{}", fx.product), &fx.admin)
             .await;
-    assert_eq!(p.body["sku"], "SOCK-1");
     assert_eq!(dec(&p.body["current_price"]), Decimal::from(3000));
 
     let dup = fx
@@ -136,11 +135,21 @@ async fn product_has_current_price_and_unique_sku(pool: PgPool) {
         .post(
             "/products",
             &fx.admin,
-            json!({ "category_id": p.body["category_id"], "sku": "SOCK-1", "name_en": "X", "name_rw": "X", "unit": "pc" }),
+            json!({ "category_id": p.body["category_id"], "name_en": " socket ", "name_rw": "X", "unit": "pc", "price": "1" }),
         )
         .await;
     assert_eq!(dup.status, StatusCode::CONFLICT);
     assert_eq!(dup.body["error"]["code"], "duplicate");
+    let unpriced = fx
+        .a
+        .post(
+            "/products",
+            &fx.admin,
+            json!({ "category_id": p.body["category_id"], "name_en": "X", "name_rw": "X", "unit": "pc" }),
+        )
+        .await;
+    assert_eq!(unpriced.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(unpriced.body["error"]["field"], "price");
 }
 
 #[sqlx::test(migrator = "elosung_api::MIGRATOR")]
@@ -223,16 +232,19 @@ async fn supplier_is_readable_by_id_for_admin_only(pool: PgPool) {
 // Purchases ------------------------------------------------------------------
 
 #[sqlx::test(migrator = "elosung_api::MIGRATOR")]
-async fn purchase_receives_into_main_with_numbered_batches_and_landed_cost(pool: PgPool) {
+async fn purchase_receives_into_main_with_number_and_landed_cost(pool: PgPool) {
     let fx = setup(pool.clone()).await;
-    let p = purchase(&fx, "10", "2000", "500").await;
+    let p = purchase(&fx, "10", "2000", "50").await;
     assert_eq!(p["status"], "POSTED");
     let number = p["number"].as_str().unwrap();
     assert!(
         number.starts_with("PUR-") && number.ends_with("-000001"),
         "{number}"
     );
-    assert_eq!(p["items"][0]["batch_no"], format!("{number}-01"));
+    for path in ["/stock/batches", "/stock/movements"] {
+        let res = fx.a.get(path, &fx.admin).await;
+        assert_eq!(res.body["items"][0]["purchase_number"], number, "{path}");
+    }
     assert_eq!(dec(&p["items"][0]["landed_unit_cost"]), Decimal::from(2050));
     assert_eq!(dec(&p["total_cost"]), Decimal::from(20500));
 
@@ -242,37 +254,74 @@ async fn purchase_receives_into_main_with_numbered_batches_and_landed_cost(pool:
 }
 
 #[sqlx::test(migrator = "elosung_api::MIGRATOR")]
-async fn purchase_validation_rejects_bad_input(pool: PgPool) {
+async fn purchase_can_change_the_selling_price_and_defaults_to_today(pool: PgPool) {
     let fx = setup(pool).await;
-    let empty = fx
-        .a
-        .post(
+    let send = |price: &'static str| {
+        fx.a.post(
             "/purchases",
             &fx.admin,
-            json!({ "supplier_id": fx.supplier, "purchase_date": "2026-12-01", "arrival_date": "2026-12-01", "items": [] }),
+            json!({ "supplier_id": fx.supplier,
+                    "items": [{ "product_id": fx.product, "qty": "1", "unit_cost": "2000", "selling_price": price }] }),
+        )
+    };
+    let prices = format!("/products/{}/prices", fx.product);
+    let same = send("3000").await;
+    assert_eq!(same.status, StatusCode::CREATED, "{:?}", same.body);
+    assert!(same.body["purchase_date"].is_string());
+    assert_eq!(
+        fx.a.get(&prices, &fx.admin)
+            .await
+            .body
+            .as_array()
+            .unwrap()
+            .len(),
+        1,
+        "an unchanged price opens no new period"
+    );
+    let raised = send("3600").await;
+    assert_eq!(raised.status, StatusCode::CREATED, "{:?}", raised.body);
+    let p =
+        fx.a.get(&format!("/products/{}", fx.product), &fx.admin)
+            .await;
+    assert_eq!(dec(&p.body["current_price"]), Decimal::from(3600));
+
+    let bad = send("0").await;
+    assert_eq!(bad.body["error"]["code"], "invalid_price");
+    let list = fx.a.get("/purchases", &fx.admin).await;
+    assert_eq!(list.body["total"], 2, "a refused price saves no purchase");
+}
+
+#[sqlx::test(migrator = "elosung_api::MIGRATOR")]
+async fn purchase_validation_rejects_bad_input(pool: PgPool) {
+    let fx = setup(pool).await;
+    let empty =
+        fx.a.post(
+            "/purchases",
+            &fx.admin,
+            json!({ "supplier_id": fx.supplier, "purchase_date": "2026-12-01", "items": [] }),
         )
         .await;
     assert_eq!(empty.body["error"]["code"], "purchase_empty");
-    let backwards = fx
-        .a
-        .post(
+    let zero =
+        fx.a.post(
             "/purchases",
             &fx.admin,
-            json!({ "supplier_id": fx.supplier, "purchase_date": "2026-12-05", "arrival_date": "2026-12-01",
-                    "items": [{ "product_id": fx.product, "qty": "1", "unit_cost": "1" }] }),
-        )
-        .await;
-    assert_eq!(backwards.body["error"]["code"], "arrival_before_purchase");
-    let zero = fx
-        .a
-        .post(
-            "/purchases",
-            &fx.admin,
-            json!({ "supplier_id": fx.supplier, "purchase_date": "2026-12-01", "arrival_date": "2026-12-01",
+            json!({ "supplier_id": fx.supplier, "purchase_date": "2026-12-01",
                     "items": [{ "product_id": fx.product, "qty": "0", "unit_cost": "1" }] }),
         )
         .await;
     assert_eq!(zero.body["error"]["code"], "invalid_quantity");
+    let twice =
+        fx.a.post(
+            "/purchases",
+            &fx.admin,
+            json!({ "supplier_id": fx.supplier, "purchase_date": "2026-12-01",
+                    "items": [{ "product_id": fx.product, "qty": "1", "unit_cost": "1" },
+                              { "product_id": fx.product, "qty": "2", "unit_cost": "3" }] }),
+        )
+        .await;
+    assert_eq!(twice.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(twice.body["error"]["code"], "duplicate_product");
 }
 
 #[sqlx::test(migrator = "elosung_api::MIGRATOR")]
@@ -519,6 +568,59 @@ async fn manager_sees_only_their_store_and_no_costs(pool: PgPool) {
     let movements = fx.a.get("/stock/movements", &mgr).await.body;
     assert_eq!(movements["total"], 1);
     assert_eq!(movements["items"][0]["movement_type"], "TRANSFER_IN");
+}
+
+#[sqlx::test(migrator = "elosung_api::MIGRATOR")]
+async fn stock_and_transfer_lists_filter(pool: PgPool) {
+    let fx = setup(pool).await;
+    purchase(&fx, "10", "2000", "0").await;
+    let other =
+        fx.a.post(
+            "/stores",
+            &fx.admin,
+            json!({ "code": "BR2", "name": "Huye", "location": "Huye" }),
+        )
+        .await
+        .body["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+    transfer(&fx, &fx.main, &fx.branch, "4").await;
+    transfer(&fx, &fx.main, &other, "2").await;
+
+    let total = async |path: String| fx.a.get(&path, &fx.admin).await.body["total"].clone();
+    let all = fx.a.get("/transfers", &fx.admin).await.body;
+    assert_eq!(all["total"], 2);
+    assert_eq!(all["items"][0]["from_main"], true);
+    assert_eq!(all["items"][0]["to_main"], false);
+    assert_eq!(total(format!("/transfers?store_ids={other}")).await, 1);
+    assert_eq!(
+        total(format!("/transfers?store_ids={other},{}", fx.branch)).await,
+        2
+    );
+    assert_eq!(
+        fx.a.get("/transfers?store_ids=x", &fx.admin).await.status,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    let mgr = staff_token(
+        &fx.a,
+        &fx.admin,
+        "STORE_MANAGER",
+        "mgr@example.test",
+        Some(fx.branch.parse().unwrap()),
+    )
+    .await;
+    let theirs =
+        fx.a.get(&format!("/transfers?store_ids={other}"), &mgr)
+            .await;
+    assert_eq!(theirs.body["total"], 0, "managers stay in their own store");
+
+    let batches = fx.a.get("/stock/batches", &fx.admin).await.body;
+    assert_eq!(batches["total"], 3);
+    let number = batches["items"][0]["purchase_number"].as_str().unwrap();
+    assert_eq!(total(format!("/stock/batches?q={number}")).await, 3);
+    assert_eq!(total("/stock/batches?q=PUR-1999".into()).await, 0);
+    assert_eq!(total("/stock?q=no-such-product".into()).await, 0);
 }
 
 // Adjustments ----------------------------------------------------------------

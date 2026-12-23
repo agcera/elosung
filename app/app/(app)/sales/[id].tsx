@@ -9,10 +9,11 @@ import { Attachments, canSeeAttachments } from '../../../src/ui/Attachments';
 import { qty } from '../../../src/format';
 import { fill, useI18n } from '../../../src/i18n';
 import { color, type } from '../../../src/theme';
-import { ActionError, Check, ErrorRetry, ReasonDialog, ReverseButton, Row, Section, Toolbar } from '../../../src/ui/data';
-import { dec, isDecimal, localName, NumField } from '../../../src/ui/form';
+import { ActionError, Check, ErrorRetry, ReasonDialog, ReverseButton, Section, Toolbar } from '../../../src/ui/data';
+import { cents, dec, isDecimal, NumField } from '../../../src/ui/form';
 import { Banner, Button, Field, Screen } from '../../../src/ui/kit';
-import { InvoicePdfButton, SaleHeader, SaleLines, SaleTotals } from '../../../src/ui/SaleView';
+import { checkPlan, PaymentParts, usePaymentPlan } from '../../../src/ui/PaymentParts';
+import { InvoicePdfButton, SaleDebt, SaleHeader, SaleLines, SaleTotals } from '../../../src/ui/SaleView';
 import { fromSaleLine, linesBody, linesValid, SaleLinesEditor, useLineStock, type DraftLine } from '../../../src/ui/SaleLines';
 
 export default function SaleScreen() {
@@ -30,7 +31,7 @@ export default function SaleScreen() {
   }
   return (
     <Screen title={s.number ?? t.status.DRAFT} back="/sales">
-      {post_failed && s.status === 'DRAFT' ? <Banner tone="warning">{t.sales.postFailed}</Banner> : null}
+      {post_failed && s.status === 'DRAFT' ? <Banner tone="warning">{fill(t.sales.postFailed, { reason: (t.errors as Record<string, string>)[post_failed] ?? '' }).trim()}</Banner> : null}
       <SaleHeader sale={s} />
       {s.status === 'DRAFT' ? <Draft key={s.revision} sale={s} /> : <Posted sale={s} />}
       {canSeeAttachments(user, [s.store_id]) ? <Attachments owner="sales" id={s.id} /> : null}
@@ -80,7 +81,7 @@ function Draft({ sale: s }: { sale: Sale }) {
               busy={save.isPending}
               onPress={() => {
                 setTried(true);
-                if (linesValid(lines, stock.available)) put(lines);
+                if (linesValid(lines, stock.at)) put(lines);
               }}
             />
             <Button
@@ -163,32 +164,36 @@ function Discount({ sale: s }: { sale: Sale }) {
 }
 
 function Post({ sale: s }: { sale: Sale }) {
-  const { t, lang } = useI18n();
-  const [confirmed, setConfirmed] = useState(false);
+  const { t } = useI18n();
+  const [plan, setPlan] = usePaymentPlan();
+  const [tried, setTried] = useState(false);
   const [acceptQuote, setAcceptQuote] = useState(false);
   const post = useAction<object, Sale>('POST', `/sales/${s.id}/post`, { idempotent: true });
   const quoteChanged = s.items.some((l) => l.quoted_unit_price !== null && l.quoted_unit_price !== l.unit_price);
   const pending = s.discount_requests.some((d) => d.status === 'PENDING');
+  const owed = cents(s.payable);
+  if (pending) {
+    return (
+      <Section title={t.payments.payment}>
+        <Banner tone="warning">{t.sales.waitDiscount}</Banner>
+      </Section>
+    );
+  }
   return (
-    <Section title={t.sales.post}>
-      <Text style={[type.body, { color: color.text }]}>{t.sales.postIntro}</Text>
-      {s.items.map((l) => (
-        <Row
-          key={l.id}
-          title={localName(lang, l)}
-          subtitle={`${t.sales.batches}: ${l.batches.map((b) => `${b.batch_no} (${qty(b.qty)})`).join(', ')}`}
-          value={`${qty(l.qty)} ${l.unit}`}
-        />
-      ))}
-      <Check label={t.sales.batchesConfirm} value={confirmed} onChange={setConfirmed} />
+    <Section title={t.payments.payment}>
+      <PaymentParts plan={plan} onChange={setPlan} owed={owed} tried={tried} />
+      <Text style={[type.small, { color: color.muted }]}>{t.sales.postIntro}</Text>
       {quoteChanged ? <Check label={t.sales.acceptQuote} value={acceptQuote} onChange={setAcceptQuote} /> : null}
-      {pending ? <Banner tone="warning">{t.errors.discount_pending}</Banner> : null}
       <ActionError error={post.error} />
       <Button
         label={t.sales.post}
         busy={post.isPending}
-        disabled={!confirmed || pending || (quoteChanged && !acceptQuote)}
-        onPress={() => post.mutate({ batches_confirmed: true, accept_quote_price_changes: acceptQuote })}
+        disabled={quoteChanged && !acceptQuote}
+        onPress={() => {
+          setTried(true);
+          const checked = checkPlan(plan, owed);
+          if (checked.ok) post.mutate({ accept_quote_price_changes: acceptQuote, payments: checked.parts, installments: checked.installments });
+        }}
       />
     </Section>
   );
@@ -202,8 +207,9 @@ function Posted({ sale: s }: { sale: Sale }) {
   const reverse = useAction<{ reason: string }>('POST', `/sales/${s.id}/reverse`);
   return (
     <>
-      <SaleLines sale={s} showBatches />
+      <SaleLines sale={s} />
       <SaleTotals sale={s} />
+      <SaleDebt sale={s} />
       <Toolbar>
         <InvoicePdfButton sale={s} />
         {s.status === 'POSTED' && s.balance && Number(s.balance) > 0 ? (

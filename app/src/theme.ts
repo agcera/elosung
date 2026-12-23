@@ -27,6 +27,8 @@ export const color = {
   warningTint: '#FFFAEB',
   success: '#067647',
   successTint: '#ECFDF3',
+  /** Reserved for the main store, wherever its name is shown. */
+  mainStore: '#1D5A87',
 } as const;
 
 /** Families registered in the root layout; until they load the system font is used. */
@@ -60,3 +62,6 @@ export const elevation = Platform.select({
 
 /** Minimum touch target on phones, per platform guidelines (44pt iOS / 48dp Android). */
 export const touch = 48;
+
+/** Height of inputs and pickers in forms and filter bars. */
+export const control = Platform.OS === 'web' ? 44 : touch;

@@ -18,13 +18,15 @@ const CASES: &[(&str, &str)] = &[
     ("price setter must be", "INSERT INTO product_prices (product_id, price, valid_from, set_by)
         SELECT product_id, 1, now() + interval '1 year', :mgr FROM product_prices LIMIT 1"),
     ("customer login must be", "UPDATE customers SET user_id = :mkt WHERE user_id IS NOT NULL"),
-    ("purchase creator must be", "INSERT INTO purchases (supplier_id, purchase_date, arrival_date, store_id, created_by)
-        SELECT supplier_id, purchase_date, arrival_date, store_id, :mgr FROM purchases LIMIT 1"),
+    ("purchase creator must be", "INSERT INTO purchases (supplier_id, purchase_date, store_id, created_by)
+        SELECT supplier_id, purchase_date, store_id, :mgr FROM purchases LIMIT 1"),
     ("purchase poster must be", "UPDATE purchases SET posted_by = :mgr"),
     ("transfer creator must be", "UPDATE transfers SET created_by = :mgr"),
     ("transfer reverser must be", "UPDATE transfers SET status = 'REVERSED', reversed_by = :mgr,
         reversed_at = now(), reversal_reason = 'x'"),
-    ("proforma issuer must be", "UPDATE proformas SET marketer_id = :mgr"),
+    ("proforma issuer must be", "UPDATE proformas SET issued_by =
+        (SELECT user_id FROM customers WHERE user_id IS NOT NULL)"),
+    ("debt planner must be", "INSERT INTO debt_installments (sale_id, due_date, amount, created_by) VALUES (:posted, '2099-01-01', 1, :mkt)"),
     ("proforma canceller must be", "UPDATE proformas SET cancelled_at = now(), cancelled_by = :mgr"),
     ("seller must be an admin or a manager", "UPDATE sales SET sold_by = :mkt WHERE id = :draft"),
     ("discount requester must be", "INSERT INTO discount_requests (sale_id, sale_revision, percent, reason, requested_by)
@@ -37,7 +39,18 @@ const CASES: &[(&str, &str)] = &[
     ("expense recorder must be", "INSERT INTO expenses (number, store_id, category_id, amount, expense_date, description, recorded_by)
         SELECT 'EXP-T', store_id, category_id, 1, expense_date, 'x', :mkt FROM expenses LIMIT 1"),
     ("expense voider must be", "UPDATE expenses SET status = 'VOIDED', voided_by = :mgr, voided_at = now(), void_reason = 'x'"),
+    // The main store does not trade.
+    ("sales cannot be recorded in the main store", "INSERT INTO sales (customer_id, store_id, sold_by)
+        SELECT customer_id, (SELECT id FROM stores WHERE store_type = 'MAIN'), :admin FROM sales LIMIT 1"),
+    ("payments cannot be recorded in the main store", "INSERT INTO payments (number, customer_id, store_id, amount, method, paid_at, recorded_by)
+        SELECT 'PAY-T', customer_id, (SELECT id FROM stores WHERE store_type = 'MAIN'), 1, method, now(), :admin FROM payments LIMIT 1"),
+    ("expenses cannot be recorded in the main store", "INSERT INTO expenses (number, store_id, category_id, amount, expense_date, description, recorded_by)
+        SELECT 'EXP-T', (SELECT id FROM stores WHERE store_type = 'MAIN'), category_id, 1, expense_date, 'x', :admin FROM expenses LIMIT 1"),
     // Catalogue, people and stock.
+    ("needs a selling price", "SET CONSTRAINTS ALL IMMEDIATE;
+        INSERT INTO products (category_id, name_en, name_rw, unit) SELECT category_id, 'New', 'New', unit FROM products LIMIT 1"),
+    ("needs a selling price", "SET CONSTRAINTS ALL IMMEDIATE;
+        UPDATE product_prices SET valid_to = now() + interval '1 day' WHERE valid_to IS NULL"),
     ("a price may only be closed by setting valid_to once", "UPDATE product_prices SET price = price + 1"),
     ("a customer login cannot be relinked", "UPDATE customers SET user_id = NULL WHERE user_id IS NOT NULL"),
     ("user role cannot be changed", "UPDATE users SET role = 'ADMIN' WHERE id = :mkt"),
@@ -51,25 +64,25 @@ const CASES: &[(&str, &str)] = &[
     ("purchases are received into the main store", "UPDATE purchases SET store_id = :branch"),
     ("posted purchases are immutable", "UPDATE purchases SET notes = 'changed'"),
     ("posted purchases cannot be deleted", "DELETE FROM purchases"),
-    ("batches can only be added to a draft purchase", "INSERT INTO batches (purchase_id, product_id, batch_no, qty_received, unit_cost)
-        SELECT purchase_id, product_id, 'B-T', 1, 1 FROM batches LIMIT 1"),
-    ("a purchase needs at least one batch", "INSERT INTO purchases (supplier_id, purchase_date, arrival_date, store_id, created_by)
-        SELECT supplier_id, purchase_date, arrival_date, store_id, created_by FROM purchases LIMIT 1;
+    ("batches can only be added to a draft purchase", "INSERT INTO batches (purchase_id, product_id, qty_received, unit_cost)
+        SELECT purchase_id, product_id, 1, 1 FROM batches LIMIT 1"),
+    ("a purchase needs at least one batch", "INSERT INTO purchases (supplier_id, purchase_date, store_id, created_by)
+        SELECT supplier_id, purchase_date, store_id, created_by FROM purchases LIMIT 1;
         UPDATE purchases SET status = 'POSTED' WHERE status = 'DRAFT'"),
     ("transfers can only be reversed", "UPDATE transfers SET notes = 'changed'"),
     // Proformas.
     ("proformas can only be cancelled, once", "UPDATE proformas SET notes = 'changed'"),
     ("a proforma with converted lines cannot be cancelled", "INSERT INTO sale_items (sale_id, product_id, price_id, proforma_item_id, qty, unit_price, line_total)
         SELECT :draft, product_id, price_id, id, 1, unit_price, unit_price FROM proforma_items;
-        UPDATE proformas SET cancelled_at = now(), cancelled_by = marketer_id"),
-    ("proforma line does not match customer/product or is no longer valid", "UPDATE proformas SET cancelled_at = now(), cancelled_by = marketer_id;
+        UPDATE proformas SET cancelled_at = now(), cancelled_by = issued_by"),
+    ("proforma line does not match customer/product or is no longer valid", "UPDATE proformas SET cancelled_at = now(), cancelled_by = issued_by;
         INSERT INTO sale_items (sale_id, product_id, price_id, proforma_item_id, qty, unit_price, line_total)
         SELECT :draft, product_id, price_id, id, 1, unit_price, unit_price FROM proforma_items"),
     ("quantity exceeds what remains on the proforma line", "INSERT INTO sale_items (sale_id, product_id, price_id, proforma_item_id, qty, unit_price, line_total)
         SELECT :draft, product_id, price_id, id, qty + 1, unit_price, round((qty + 1) * unit_price, 2) FROM proforma_items"),
     ("proforma line price does not match the product price", "INSERT INTO proforma_items (proforma_id, product_id, price_id, qty, unit_price, line_total, available_qty_at_issue)
         SELECT proforma_id, product_id, price_id, 1, unit_price + 1, unit_price + 1, 0 FROM proforma_items LIMIT 1"),
-    ("cannot add lines to a cancelled proforma", "UPDATE proformas SET cancelled_at = now(), cancelled_by = marketer_id;
+    ("cannot add lines to a cancelled proforma", "UPDATE proformas SET cancelled_at = now(), cancelled_by = issued_by;
         INSERT INTO proforma_items (proforma_id, product_id, price_id, qty, unit_price, line_total, available_qty_at_issue)
         SELECT proforma_id, product_id, price_id, 1, unit_price, unit_price, 0 FROM proforma_items LIMIT 1"),
     // Sales.
@@ -124,6 +137,10 @@ const CASES: &[(&str, &str)] = &[
     ("must be fully allocated", "SET CONSTRAINTS ALL IMMEDIATE;
         INSERT INTO payments (number, customer_id, store_id, amount, method, paid_at, recorded_by)
         SELECT 'PAY-T', customer_id, store_id, 1, method, now(), recorded_by FROM payments LIMIT 1"),
+    // Debts.
+    ("payment dates belong to posted invoices", "INSERT INTO debt_installments (sale_id, due_date, amount, created_by) VALUES (:draft, '2099-01-01', 1, :admin)"),
+    ("an unpaid invoice needs a payment date", "SET CONSTRAINTS ALL IMMEDIATE;
+        DELETE FROM debt_installments WHERE sale_id = :posted"),
     // Expenses.
     ("expenses are created posted", "INSERT INTO expenses (number, store_id, category_id, amount, expense_date, description, recorded_by, status)
         SELECT 'EXP-T', store_id, category_id, 1, expense_date, 'x', recorded_by, 'VOIDED' FROM expenses LIMIT 1"),

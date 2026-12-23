@@ -1,11 +1,14 @@
 import { useState } from 'react';
+import { Text } from 'react-native';
 
 import { saveFile } from '../api/files';
 import type { Sale } from '../api/types';
-import { dateTime, money, qty } from '../format';
+import { daysUntil, dueText } from '../due';
+import { date, dateTime, money, qty } from '../format';
 import { fill, useI18n } from '../i18n';
+import { color } from '../theme';
 import { ActionError, Badge, KV, Row, Section, statusTone, Toolbar } from './data';
-import { localName } from './form';
+import { localName, today } from './form';
 import { Banner, Button } from './kit';
 
 /** Read-only parts of a sale, shared by the staff sale screen and the customer's invoice screen. */
@@ -37,12 +40,39 @@ export function SaleTotals({ sale: s }: { sale: Sale }) {
       {Number(s.discount_amount) > 0 ? <KV label={`${t.sales.discount} (${qty(s.discount_percent)}%)`} value={`-${money(s.discount_amount)}`} /> : null}
       <KV label={t.common.total} value={money(s.total)} strong />
       {s.paid !== null ? <KV label={t.sales.paid} value={money(s.paid)} /> : null}
-      {s.balance !== null ? <KV label={t.sales.balance} value={money(s.balance)} strong /> : null}
+      {s.balance !== null ? <KV label={t.sales.balance} value={money(s.balance)} strong tone={Number(s.balance) > 0 ? 'danger' : undefined} /> : null}
     </Section>
   );
 }
 
-export function SaleLines({ sale: s, showBatches }: { sale: Sale; showBatches?: boolean }) {
+/** What is still owed on an invoice and the date or installments it will be paid on. */
+export function SaleDebt({ sale: s }: { sale: Sale }) {
+  const { t } = useI18n();
+  if (s.status !== 'POSTED' || !Number(s.balance ?? 0)) return null;
+  return (
+    <Section title={t.payments.debtSection}>
+      <KV label={t.payments.amountRemaining} value={money(s.balance)} strong tone="danger" />
+      <KV label={t.payments.whenPaid} value={s.installments.length > 1 ? t.payments.installments : t.payments.oneTime} />
+      {s.installments.map((i) => {
+        const left = daysUntil(i.due_date, today());
+        const paid = Number(i.outstanding) <= 0;
+        return (
+          <Row
+            key={i.due_date}
+            title={date(i.due_date)}
+            subtitle={
+              paid ? null : <Text style={{ color: left <= 0 ? color.danger : color.muted }}>{dueText(t, left)}</Text>
+            }
+            value={money(paid ? i.amount : i.outstanding)}
+            badge={paid ? <Badge label={t.payments.paidOn} tone="success" /> : null}
+          />
+        );
+      })}
+    </Section>
+  );
+}
+
+export function SaleLines({ sale: s }: { sale: Sale }) {
   const { t, lang } = useI18n();
   return (
     <Section title={t.sales.items}>
@@ -53,7 +83,6 @@ export function SaleLines({ sale: s, showBatches }: { sale: Sale; showBatches?: 
           subtitle={[
             `${qty(l.qty)} ${l.unit} × ${money(l.unit_price)}`,
             l.quoted_unit_price && l.quoted_unit_price !== l.unit_price ? fill(t.sales.quoted, { price: money(l.quoted_unit_price) }) : null,
-            showBatches ? `${t.sales.batches}: ${l.batches.map((b) => `${b.batch_no} (${qty(b.qty)})`).join(', ')}` : null,
             l.price_outdated ? t.sales.priceOutdated : null,
           ]
             .filter(Boolean)

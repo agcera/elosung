@@ -1,7 +1,7 @@
 import * as DocumentPicker from 'expo-document-picker';
 import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { ActivityIndicator, Text } from 'react-native';
+import { ActivityIndicator, Text, View } from 'react-native';
 
 import { useUser } from '../auth/AuthProvider';
 import { api, qs } from '../api/client';
@@ -9,7 +9,7 @@ import { saveFile } from '../api/files';
 import { useApi } from '../api/hooks';
 import { dateTime } from '../format';
 import { fill, useI18n } from '../i18n';
-import { color, type } from '../theme';
+import { color, space, type } from '../theme';
 import { ActionError, ErrorRetry, Row, Section, Sheet, Toolbar } from './data';
 import { Banner, Button } from './kit';
 
@@ -71,8 +71,12 @@ export function PendingFiles({ label, files, onChange }: { label: string; files:
     }
   };
   return (
-    <Section title={label} action={<Button variant="secondary" label={t.attachments.add} onPress={add} />}>
-      <Text style={[type.small, { color: color.muted }]}>{t.attachments.hint}</Text>
+    <View style={{ gap: space.sm }}>
+      <Text style={[type.label, { color: color.text }]}>{label}</Text>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.md }}>
+        <Button small variant="secondary" label={t.attachments.add} onPress={add} />
+        <Text style={[type.small, { color: color.muted, flexShrink: 1 }]}>{t.attachments.hint}</Text>
+      </View>
       {tooLarge ? <Banner tone="danger">{t.attachments.tooLarge}</Banner> : null}
       {files.map((f, i) => (
         <Row
@@ -82,7 +86,7 @@ export function PendingFiles({ label, files, onChange }: { label: string; files:
           badge={<Button variant="ghost" label={t.attachments.remove} onPress={() => onChange(files.filter((_, j) => j !== i))} />}
         />
       ))}
-    </Section>
+    </View>
   );
 }
 

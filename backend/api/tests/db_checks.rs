@@ -110,7 +110,12 @@ const CASES: &[(&str, &str, &str, &str)] = &[
         "expires_at = created_at",
         "",
     ),
-    ("batches_extra_cost_check", "batches", "extra_cost = -1", ""),
+    (
+        "batches_extra_unit_cost_check",
+        "batches",
+        "extra_unit_cost = -1",
+        "",
+    ),
     (
         "batches_qty_received_check",
         "batches",
@@ -143,6 +148,12 @@ const CASES: &[(&str, &str, &str, &str)] = &[
         "",
     ),
     ("customers_phone_check", "customers", "phone = ' '", ""),
+    (
+        "debt_installments_amount_check",
+        "debt_installments",
+        "amount = 0",
+        "",
+    ),
     (
         "discount_requests_decision_fields",
         "discount_requests",
@@ -256,7 +267,6 @@ const CASES: &[(&str, &str, &str, &str)] = &[
     ("products_min_stock_check", "products", "min_stock = -1", ""),
     ("products_name_en_check", "products", "name_en = ' '", ""),
     ("products_name_rw_check", "products", "name_rw = ' '", ""),
-    ("products_sku_check", "products", "sku = ' '", ""),
     ("products_unit_check", "products", "unit = ' '", ""),
     (
         "proforma_items_available_qty_at_issue_check",
@@ -287,12 +297,6 @@ const CASES: &[(&str, &str, &str, &str)] = &[
         "proformas_validity",
         "proformas",
         "valid_until = issued_at",
-        "",
-    ),
-    (
-        "purchases_arrival_after_purchase",
-        "purchases",
-        "arrival_date = purchase_date - 1",
         "",
     ),
     (

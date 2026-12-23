@@ -1,15 +1,15 @@
 import { useRouter } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
-import { Text } from 'react-native';
+import { Text, View } from 'react-native';
 
 import { useAction, useStoreQty } from '../../../src/api/hooks';
 import type { Product, Transfer } from '../../../src/api/types';
 import { qty } from '../../../src/format';
 import { fill, useI18n } from '../../../src/i18n';
 import { color, type } from '../../../src/theme';
-import { ActionError, Section } from '../../../src/ui/data';
+import { ActionError, LineBox, Section } from '../../../src/ui/data';
 import { dec, isDecimal, localName, NumField, PickField, productSearch, StoreSelect, useStores } from '../../../src/ui/form';
-import { Button, Field, Screen } from '../../../src/ui/kit';
+import { Button, Field, FieldRow, Screen } from '../../../src/ui/kit';
 
 type Line = { product: Product; qty: string };
 
@@ -85,41 +85,44 @@ export default function NewTransferScreen() {
   return (
     <Screen title={t.transfers.new} back="/transfers">
       <Section>
-        <StoreSelect label={t.transfers.from} value={from} onChange={setFrom} />
-        <StoreSelect label={t.transfers.to} value={to} onChange={setTo} />
-        {tried && (!from || !to) ? <Text style={[type.small, { color: color.danger }]}>{t.common.required}</Text> : null}
-        {from && from === to ? <Text style={[type.small, { color: color.danger }]}>{t.errors.same_store}</Text> : null}
+        <FieldRow min={220}>
+          <StoreSelect label={t.transfers.from} value={from} onChange={setFrom} error={tried && !from ? t.common.required : null} />
+          <StoreSelect
+            label={t.transfers.to}
+            value={to}
+            onChange={setTo}
+            error={from && from === to ? t.errors.same_store : tried && !to ? t.common.required : null}
+          />
+        </FieldRow>
+        <Field label={fill(t.common.optional, { label: t.common.notes })} value={notes} onChangeText={setNotes} multiline />
       </Section>
       <Section title={t.transfers.items}>
         <Text style={[type.small, { color: color.muted }]}>{t.transfers.fifo}</Text>
         {lines.map((l, i) => (
-          <Section
-            key={`${l.product.id}-${i}`}
-            title={localName(lang, l.product)}
-            action={<Button variant="ghost" label={t.common.remove} onPress={() => setLines((ls) => ls.filter((_, j) => j !== i))} />}
-          >
-            <NumField
-              label={`${t.common.qty} (${l.product.unit})`}
-              value={l.qty}
-              onChange={(v) => setLines((ls) => ls.map((x, j) => (j === i ? { ...x, qty: v } : x)))}
-              error={tried && !qtyOk(l.qty) ? t.errors.invalid_quantity : null}
-            />
-            <StockPreview line={l} from={from} to={to === from ? '' : to} onAvailable={(n) => reportAvailable(i, n)} />
-          </Section>
+          <LineBox key={`${l.product.id}-${i}`} title={localName(lang, l.product)} onRemove={() => setLines((ls) => ls.filter((_, j) => j !== i))}>
+            <FieldRow min={160}>
+              <NumField
+                label={`${t.common.qty} (${l.product.unit})`}
+                value={l.qty}
+                onChange={(v) => setLines((ls) => ls.map((x, j) => (j === i ? { ...x, qty: v } : x)))}
+                error={tried && !qtyOk(l.qty) ? t.errors.invalid_quantity : null}
+              />
+              <View>
+                <StockPreview line={l} from={from} to={to === from ? '' : to} onAvailable={(n) => reportAvailable(i, n)} />
+              </View>
+            </FieldRow>
+          </LineBox>
         ))}
         <PickField<Product>
           label={t.transfers.addItem}
           display={null}
           path={(q) => productSearch(q, from || undefined)}
           title={(p) => localName(lang, p)}
-          subtitle={(p) => `${p.sku} · ${p.quantity} ${p.unit}`}
+          subtitle={(p) => `${qty(p.quantity)} ${p.unit}`}
           exclude={(p) => lines.some((l) => l.product.id === p.id)}
           onPick={(p) => setLines((ls) => [...ls, { product: p, qty: '' }])}
           error={tried && !lines.length ? t.errors.transfer_empty : null}
         />
-      </Section>
-      <Section>
-        <Field label={fill(t.common.optional, { label: t.common.notes })} value={notes} onChangeText={setNotes} multiline />
         <ActionError error={create.error} />
         <Button label={t.common.save} busy={create.isPending} onPress={submit} />
       </Section>

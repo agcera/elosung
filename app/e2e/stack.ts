@@ -160,7 +160,7 @@ export default async function globalSetup() {
     await json(
       await post(
         '/products',
-        { category_id: category.id, sku: 'SOCK-1', name_en: 'Socket', name_rw: 'Soketi', unit: 'pc', price: '3000' },
+        { category_id: category.id, name_en: 'Socket', name_rw: 'Soketi', unit: 'pc', price: '3000' },
         session.access_token,
       ),
     );

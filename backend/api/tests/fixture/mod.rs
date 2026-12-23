@@ -82,7 +82,7 @@ pub async fn scenario(pool: PgPool) -> Scenario {
     let product = id(&post(
         "/products",
         &admin,
-        json!({ "category_id": category, "sku": "SOCK-1", "name_en": "Socket", "name_rw": "Soketi",
+        json!({ "category_id": category, "name_en": "Socket", "name_rw": "Soketi",
                 "unit": "pc", "min_stock": "2", "price": "3000" }),
     )
     .await);
@@ -105,8 +105,8 @@ pub async fn scenario(pool: PgPool) -> Scenario {
     let purchase = post(
         "/purchases",
         &admin,
-        json!({ "supplier_id": supplier, "purchase_date": "2026-12-01", "arrival_date": "2026-12-02",
-                "items": [{ "product_id": product, "qty": "20", "unit_cost": "2000", "extra_cost": "100" }] }),
+        json!({ "supplier_id": supplier, "purchase_date": "2026-12-01",
+                "items": [{ "product_id": product, "qty": "20", "unit_cost": "2000", "extra_unit_cost": "5" }] }),
     )
     .await;
     let batch = id(&purchase["items"][0]);
@@ -189,16 +189,7 @@ pub async fn scenario(pool: PgPool) -> Scenario {
     let post_sale = |sale: String, key: &'static str| {
         let (a, mgr) = (&a, &mgr);
         async move {
-            let res = a
-                .call(
-                    "POST",
-                    &format!("/sales/{sale}/post"),
-                    Some(mgr),
-                    Some(json!({ "batches_confirmed": true })),
-                    &[("idempotency-key", key)],
-                )
-                .await;
-            created(&res);
+            created(&post_on_credit(a, mgr, &sale, Some(key)).await);
         }
     };
     let posted = sale("3").await;
@@ -223,22 +214,22 @@ pub async fn scenario(pool: PgPool) -> Scenario {
         .await,
     ));
 
-    let pay = |amount: &'static str, key: &'static str| {
+    let pay = |amount: &'static str, remaining: &'static str, key: &'static str| {
         let (a, mgr, customer) = (&a, &mgr, &customer);
         async move {
-            id(&created(
-                &a.call(
+            let res = a
+                .call(
                     "POST",
                     "/payments",
                     Some(mgr),
-                    Some(json!({ "customer_id": customer, "amount": amount, "method": "CASH" })),
+                    Some(payment(customer, "CASH", amount, remaining)),
                     &[("idempotency-key", key)],
                 )
-                .await,
-            ))
+                .await;
+            id(&created(&res)["payments"][0])
         }
     };
-    let bounced = pay("1000", "payment-key-0001").await;
+    let bounced = pay("1000", "8000", "payment-key-0001").await;
     created(
         &a.post(
             &format!("/payments/{bounced}/reverse"),
@@ -247,7 +238,7 @@ pub async fn scenario(pool: PgPool) -> Scenario {
         )
         .await,
     );
-    let payment = pay("2000", "payment-key-0002").await;
+    let payment = pay("2000", "7000", "payment-key-0002").await;
 
     let expense_category = id(&post(
         "/expense-categories",

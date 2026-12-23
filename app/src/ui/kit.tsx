@@ -1,4 +1,4 @@
-import { forwardRef, useEffect, useState, type ComponentRef, type ReactNode } from 'react';
+import { Children, forwardRef, isValidElement, useEffect, useState, type ComponentRef, type ReactNode } from 'react';
 import {
   ActivityIndicator,
   Animated,
@@ -19,7 +19,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useI18n } from '../i18n';
 import { SoftBackdrop } from '../public/Backdrop';
 import { useReducedMotion } from '../public/motion';
-import { color, elevation, font, radius, space, touch, type } from '../theme';
+import { color, control, elevation, font, radius, space, touch, type } from '../theme';
 import { Icon, type IconName } from './icons';
 
 export function Screen({
@@ -85,15 +85,30 @@ export function Card({ children, style }: { children: ReactNode; style?: ViewSty
   return <View style={[styles.card, style]}>{children}</View>;
 }
 
+/** Fields side by side while each keeps at least `min` px; they wrap on narrower screens. */
+export function FieldRow({ children, min = 200 }: { children: ReactNode; min?: number }) {
+  return (
+    <View style={styles.fieldRow}>
+      {Children.toArray(children).map((c, i) => (
+        <View key={isValidElement(c) ? c.key : i} style={{ flexGrow: 1, flexShrink: 1, flexBasis: min }}>
+          {c}
+        </View>
+      ))}
+    </View>
+  );
+}
+
 type ButtonProps = {
   label: string;
   onPress: () => void;
   variant?: 'primary' | 'secondary' | 'ghost' | 'soft' | 'danger';
   busy?: boolean;
   disabled?: boolean;
+  /** Shorter, for actions inside a table row or a line of a form. */
+  small?: boolean;
 };
 
-export function Button({ label, onPress, variant = 'primary', busy, disabled }: ButtonProps) {
+export function Button({ label, onPress, variant = 'primary', busy, disabled, small }: ButtonProps) {
   const off = disabled || busy;
   const v = buttonVariants[variant];
   return (
@@ -102,12 +117,12 @@ export function Button({ label, onPress, variant = 'primary', busy, disabled }: 
       accessibilityState={{ disabled: !!off, busy: !!busy }}
       onPress={onPress}
       disabled={off}
-      style={({ pressed }) => [styles.button, v.box, pressed && { opacity: 0.85 }, disabled && !busy && styles.buttonOff]}
+      style={({ pressed }) => [styles.button, small && styles.buttonSmall, v.box, pressed && { opacity: 0.85 }, disabled && !busy && styles.buttonOff]}
     >
       {busy ? (
         <ActivityIndicator color={v.text.color} />
       ) : (
-        <Text style={[type.label, { fontFamily: font.bold, fontSize: 14 }, v.text, disabled && { color: color.muted }]}>{label}</Text>
+        <Text style={[type.label, { fontFamily: font.bold, fontSize: small ? 13 : 14 }, v.text, disabled && { color: color.muted }]}>{label}</Text>
       )}
     </Pressable>
   );
@@ -217,8 +232,9 @@ export function Banner({ tone, children }: { tone: 'info' | 'danger' | 'success'
 /** `full` is the exact figure when `value` is shortened (1.51M); screen readers read it instead. */
 export function Stat({ label, value, full, detail, icon }: { label: string; value: string; full?: string; detail?: string; icon?: IconName }) {
   return (
-    <Card style={{ flexGrow: 1, flexBasis: 180, gap: space.xs, justifyContent: 'space-between' }}>
-      <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: space.sm }}>
+    <Card style={{ flexGrow: 1, flexBasis: 180, gap: space.xs }}>
+      {/* Room for a two-line label, so the figures of a row line up. */}
+      <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: space.sm, minHeight: 42 }}>
         {icon ? (
           <View style={styles.statIcon}>
             <Icon name={icon} size={16} color={color.brand} />
@@ -227,10 +243,10 @@ export function Stat({ label, value, full, detail, icon }: { label: string; valu
         <Text style={[type.label, { color: color.muted, flexShrink: 1, paddingTop: icon ? 6 : 0 }]}>{label}</Text>
       </View>
       <View style={{ gap: 2 }}>
-      <Text style={[type.figure, { color: color.ink }]} accessibilityLabel={full && full !== value ? full : undefined}>
-        {value}
-      </Text>
-      {detail ? <Text style={[type.small, { color: color.muted }]}>{detail}</Text> : null}
+        <Text style={[type.figure, { color: color.ink }]} accessibilityLabel={full && full !== value ? full : undefined}>
+          {value}
+        </Text>
+        {detail ? <Text style={[type.small, { color: color.muted }]}>{detail}</Text> : null}
       </View>
     </Card>
   );
@@ -260,9 +276,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  buttonSmall: { minHeight: 36, paddingHorizontal: space.md },
   buttonOff: { backgroundColor: color.canvas, borderWidth: 1, borderColor: color.border },
+  fieldRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.md, alignItems: 'flex-start' },
   input: {
-    minHeight: touch,
+    minHeight: control,
     borderWidth: 1,
     borderColor: color.border,
     borderRadius: 14,
@@ -273,7 +291,7 @@ const styles = StyleSheet.create({
     fontSize: type.body.fontSize,
   },
   readOnly: { backgroundColor: color.canvas, color: color.muted },
-  multiline: { minHeight: 96, paddingVertical: space.md, textAlignVertical: 'top' },
+  multiline: { minHeight: 104, paddingVertical: space.md, textAlignVertical: 'top' },
   passwordWrap: { position: 'relative', justifyContent: 'center' },
   passwordInput: { paddingRight: touch },
   eye: { position: 'absolute', right: 0, width: touch, height: touch, alignItems: 'center', justifyContent: 'center' },

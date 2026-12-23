@@ -101,7 +101,7 @@ fn cases(s: &Scenario) -> Vec<Case> {
             "POST",
             "/products",
             Some(
-                json!({ "category_id": s.category, "sku": "X-1", "name_en": "X", "name_rw": "X", "unit": "pc", "price": "1" }),
+                json!({ "category_id": s.category, "name_en": "X", "name_rw": "X", "unit": "pc", "price": "1" }),
             ),
             "A",
         ),
@@ -166,7 +166,7 @@ fn cases(s: &Scenario) -> Vec<Case> {
             "POST",
             "/purchases",
             Some(
-                json!({ "supplier_id": s.supplier, "purchase_date": "2026-12-01", "arrival_date": "2026-12-01", "items": [{ "product_id": s.product, "qty": "1", "unit_cost": "1" }] }),
+                json!({ "supplier_id": s.supplier, "purchase_date": "2026-12-01","items": [{ "product_id": s.product, "qty": "1", "unit_cost": "1" }] }),
             ),
             "A",
         ),
@@ -223,7 +223,7 @@ fn cases(s: &Scenario) -> Vec<Case> {
             Some(
                 json!({ "customer_id": s.customer, "items": [{ "product_id": s.product, "qty": "1" }] }),
             ),
-            "K",
+            "AMK",
         ),
         c("GET", format!("/proformas/{}", s.proforma), none(), "AMK"),
         c(
@@ -251,7 +251,7 @@ fn cases(s: &Scenario) -> Vec<Case> {
         c(
             "POST",
             format!("/sales/{}/post", s.draft),
-            Some(json!({ "batches_confirmed": true })),
+            Some(json!({})),
             "AM",
         ),
         c(
@@ -284,7 +284,7 @@ fn cases(s: &Scenario) -> Vec<Case> {
         c(
             "POST",
             "/payments",
-            Some(json!({ "customer_id": s.customer, "amount": "1", "method": "CASH" })),
+            Some(common::payment(&s.customer, "CASH", "1", "6999")),
             "AM",
         ),
         c("GET", format!("/payments/{}", s.payment), none(), "AMC"),
@@ -301,6 +301,8 @@ fn cases(s: &Scenario) -> Vec<Case> {
             "AM",
         ),
         c("GET", "/debts", none(), "AM"),
+        c("GET", "/debts/due", none(), "AM"),
+        c("GET", "/search", none(), "AMKC"),
         c("GET", "/me/statement", none(), "C"),
         c("GET", "/expense-categories", none(), "AM"),
         c(
@@ -340,7 +342,7 @@ fn cases(s: &Scenario) -> Vec<Case> {
         c("GET", "/reports/purchases", none(), "A"),
         c("GET", "/reports/proformas", none(), "A"),
         c("GET", "/reports/marketing", none(), "A"),
-        c("GET", "/reports/stores", none(), "A"),
+        c("GET", "/reports/business", none(), "A"),
         c("GET", "/settings", none(), "A"),
         c(
             "PUT",

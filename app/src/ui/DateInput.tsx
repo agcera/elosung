@@ -2,7 +2,7 @@ import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/d
 import { Platform, Pressable, Text, View } from 'react-native';
 
 import { useI18n } from '../i18n';
-import { color, radius, space, touch, type } from '../theme';
+import { color, control, radius, space, type } from '../theme';
 import type { DateInputProps } from './DateInput.types';
 
 const toDate = (s: string | undefined) => {
@@ -46,7 +46,7 @@ export function DateInput({ label, value, onChange, min, max, invalid }: DateInp
         })
       }
       style={{
-        minHeight: touch,
+        minHeight: control,
         borderWidth: 1,
         borderColor: invalid ? color.danger : color.border,
         borderRadius: radius.md,

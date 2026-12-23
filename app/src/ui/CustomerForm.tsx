@@ -1,7 +1,7 @@
 import type { Customer } from '../api/types';
 import { fill, useI18n } from '../i18n';
 import { Check } from './data';
-import { Field } from './kit';
+import { Field, FieldRow } from './kit';
 
 export type CustomerFields = {
   full_name: string;
@@ -60,19 +60,21 @@ export function CustomerFieldsView({
   const opt = (label: string) => fill(t.common.optional, { label });
   return (
     <>
-      <Field label={t.customers.fullName} value={value.full_name} onChangeText={set('full_name')} error={req(value.full_name)} />
-      <Field label={t.customers.phone} value={value.phone} onChangeText={set('phone')} keyboardType="phone-pad" error={req(value.phone)} />
-      <Field label={opt(t.customers.company)} value={value.company_name} onChangeText={set('company_name')} />
-      <Field label={opt(t.customers.tin)} value={value.tin} onChangeText={set('tin')} keyboardType="number-pad" />
-      <Field label={opt(t.customers.location)} value={value.location} onChangeText={set('location')} />
-      <Field
-        label={opt(t.customers.email)}
-        hint={t.customers.emailHint}
-        value={value.email}
-        onChangeText={set('email')}
-        keyboardType="email-address"
-        autoCapitalize="none"
-      />
+      <FieldRow min={280}>
+        <Field label={t.customers.fullName} value={value.full_name} onChangeText={set('full_name')} error={req(value.full_name)} />
+        <Field label={t.customers.phone} value={value.phone} onChangeText={set('phone')} keyboardType="phone-pad" error={req(value.phone)} />
+        <Field label={opt(t.customers.company)} value={value.company_name} onChangeText={set('company_name')} />
+        <Field label={opt(t.customers.tin)} value={value.tin} onChangeText={set('tin')} keyboardType="number-pad" />
+        <Field label={opt(t.customers.location)} value={value.location} onChangeText={set('location')} />
+        <Field
+          label={opt(t.customers.email)}
+          hint={t.customers.emailHint}
+          value={value.email}
+          onChangeText={set('email')}
+          keyboardType="email-address"
+          autoCapitalize="none"
+        />
+      </FieldRow>
       {showActive ? <Check label={t.common.active} value={value.is_active} onChange={set('is_active')} /> : null}
     </>
   );

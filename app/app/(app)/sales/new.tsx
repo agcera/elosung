@@ -5,7 +5,7 @@ import { ActivityIndicator, Text } from 'react-native';
 import { useQueryClient } from '@tanstack/react-query';
 import { randomUUID } from 'expo-crypto';
 
-import { api, qs } from '../../../src/api/client';
+import { api, ApiError, qs } from '../../../src/api/client';
 import { useAction, useApi } from '../../../src/api/hooks';
 import type { Customer, Proforma, Sale } from '../../../src/api/types';
 import { useUser } from '../../../src/auth/AuthProvider';
@@ -14,8 +14,9 @@ import { color, type } from '../../../src/theme';
 import { blankCustomer, customerBody, CustomerFieldsView, customerValid, type CustomerFields } from '../../../src/ui/CustomerForm';
 import { ActionError, Check, ErrorRetry, Section, Segmented, Toolbar } from '../../../src/ui/data';
 import { PickField, StoreSelect } from '../../../src/ui/form';
-import { Button, Field, Screen } from '../../../src/ui/kit';
-import { linesBody, linesValid, SaleLinesEditor, useLineStock, type DraftLine } from '../../../src/ui/SaleLines';
+import { Button, Field, FieldRow, Screen } from '../../../src/ui/kit';
+import { checkPlan, PaymentParts, usePaymentPlan } from '../../../src/ui/PaymentParts';
+import { linesBody, linesCents, linesValid, SaleLinesEditor, useLineStock, type DraftLine } from '../../../src/ui/SaleLines';
 
 export default function NewSaleScreen() {
   const { customer: customerParam, proforma: proformaParam } = useLocalSearchParams<{ customer?: string; proforma?: string }>();
@@ -64,8 +65,10 @@ function NewSaleForm({ customer: presetCustomer, proforma }: { customer: Custome
   const [notes, setNotes] = useState('');
   const [lines, setLines] = useState<DraftLine[]>(() => (proforma ? proformaLines(proforma) : []));
   const stock = useLineStock();
+  const [plan, setPlan] = usePaymentPlan();
   const [tried, setTried] = useState(false);
-  const [confirmed, setConfirmed] = useState(false);
+  /** The payment was checked too, which saving a draft does not need. */
+  const [triedPay, setTriedPay] = useState(false);
   const [acceptQuote, setAcceptQuote] = useState(false);
   const [posting, setPosting] = useState(false);
   const linked = lines.some((l) => l.proforma_item_id);
@@ -73,34 +76,37 @@ function NewSaleForm({ customer: presetCustomer, proforma }: { customer: Custome
   const qc = useQueryClient();
   const customer = picked ?? presetCustomer;
   const storeId = admin ? store || null : user.store_id;
+  const owed = linesCents(lines, stock.at);
 
   const submit = (postNow: boolean) => {
     setTried(true);
+    if (postNow) setTriedPay(true);
+    const checked = checkPlan(plan, owed);
     const customerOk = mode === 'existing' ? !!customer : customerValid(newCustomer);
-    if (!customerOk || !storeId || !linesValid(lines, stock.available)) return;
+    if (!customerOk || !storeId || !linesValid(lines, stock.at) || (postNow && !checked.ok)) return;
     create.mutate(
       {
         ...(mode === 'existing' ? { customer_id: customer?.id } : { new_customer: customerBody(newCustomer, false) }),
         store_id: admin ? storeId : undefined,
-        notes: notes.trim() || (proforma && lines.some((l) => l.proforma_item_id) ? fill(t.sales.fromProforma, { number: proforma.number }) : null),
+        notes: notes.trim() || (proforma && linked ? fill(t.sales.fromProforma, { number: proforma.number }) : null),
         items: linesBody(lines),
       },
       {
         onSuccess: async (s) => {
           if (!postNow) return router.replace(`/sales/${s.id}`);
           setPosting(true);
+          let failed = '';
           try {
             await api(`/sales/${s.id}/post`, {
               method: 'POST',
               headers: { 'Idempotency-Key': randomUUID() },
-              json: { batches_confirmed: true, accept_quote_price_changes: acceptQuote },
+              json: { accept_quote_price_changes: acceptQuote, payments: checked.parts, installments: checked.installments },
             });
-            await qc.invalidateQueries();
-            router.replace(`/sales/${s.id}`);
-          } catch {
-            await qc.invalidateQueries();
-            router.replace(`/sales/${s.id}?post_failed=1`);
+          } catch (e) {
+            failed = `?post_failed=${e instanceof ApiError ? e.code : 'network'}`;
           }
+          await qc.invalidateQueries();
+          router.replace(`/sales/${s.id}${failed}`);
         },
       },
     );
@@ -108,7 +114,7 @@ function NewSaleForm({ customer: presetCustomer, proforma }: { customer: Custome
 
   return (
     <Screen title={t.sales.new} back="/sales">
-      <Section title={t.sales.customer}>
+      <Section>
         <Segmented
           value={mode}
           options={[
@@ -117,34 +123,34 @@ function NewSaleForm({ customer: presetCustomer, proforma }: { customer: Custome
           ]}
           onChange={setMode}
         />
-        {mode === 'existing' ? (
-          <PickField<Customer>
-            label={t.sales.customer}
-            display={customer ? customer.company_name || customer.full_name : null}
-            path={(q) => `/customers${qs({ q, per_page: 20 })}`}
-            title={(c) => (c.company_name ? `${c.company_name} · ${c.full_name}` : c.full_name)}
-            subtitle={(c) => c.phone}
-            onPick={setPicked}
-            error={tried && !customer ? t.errors.customer_required : null}
-          />
-        ) : (
-          <CustomerFieldsView value={newCustomer} onChange={setNewCustomer} tried={tried} />
-        )}
-      </Section>
-      {admin ? (
-        <Section>
-          <StoreSelect value={store} onChange={setStore} />
-          {tried && !store ? <Text style={[type.small, { color: color.danger }]}>{t.common.required}</Text> : null}
-        </Section>
-      ) : null}
-      <SaleLinesEditor lines={lines} onChange={setLines} storeId={storeId} tried={tried} stock={stock} />
-      <Section>
+        {mode === 'new' ? <CustomerFieldsView value={newCustomer} onChange={setNewCustomer} tried={tried} /> : null}
+        <FieldRow min={220}>
+          {mode === 'existing' ? (
+            <PickField<Customer>
+              label={t.sales.customer}
+              display={customer ? customer.company_name || customer.full_name : null}
+              path={(q) => `/customers${qs({ q, per_page: 20 })}`}
+              title={(c) => (c.company_name ? `${c.company_name} · ${c.full_name}` : c.full_name)}
+              subtitle={(c) => c.phone}
+              onPick={setPicked}
+              error={tried && !customer ? t.errors.customer_required : null}
+            />
+          ) : null}
+          {admin ? <StoreSelect branchesOnly value={store} onChange={setStore} error={tried && !store ? t.common.required : null} /> : null}
+        </FieldRow>
         <Field label={fill(t.common.optional, { label: t.common.notes })} value={notes} onChangeText={setNotes} multiline />
-        <ActionError error={create.error} />
-        <Check label={t.sales.batchesConfirm} value={confirmed} onChange={setConfirmed} />
+      </Section>
+      <SaleLinesEditor lines={lines} onChange={setLines} storeId={storeId} tried={tried} stock={stock} />
+      <Section title={t.payments.payment}>
+        {owed === null ? (
+          <Text style={[type.small, { color: color.muted }]}>{t.sales.notPriced}</Text>
+        ) : (
+          <PaymentParts plan={plan} onChange={setPlan} owed={owed} tried={triedPay} />
+        )}
         {linked ? <Check label={t.sales.acceptQuote} value={acceptQuote} onChange={setAcceptQuote} /> : null}
+        <ActionError error={create.error} />
         <Toolbar>
-          <Button label={t.sales.createAndPost} busy={create.isPending || posting} disabled={!confirmed} onPress={() => submit(true)} />
+          <Button label={t.sales.createAndPost} busy={create.isPending || posting} onPress={() => submit(true)} />
           <Button variant="secondary" label={t.sales.saveDraft} busy={create.isPending && !posting} onPress={() => submit(false)} />
         </Toolbar>
       </Section>

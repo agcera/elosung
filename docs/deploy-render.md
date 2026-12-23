@@ -9,6 +9,7 @@ A low-cost alternative to the server setup in `docs/deploy.md`:
 ## Free-plan limits
 
 - The Render service sleeps after 15 minutes without traffic. The next visit waits about a minute while it starts.
+- Debt reminder emails are sent by the running service, hourly from 07:00 Kigali time. While it sleeps nothing is sent; by design the latest missed reminder goes out when a visit wakes it at or after 07:00, or when it stays awake past then (not yet observed on Render). For reminders on time, use an instance that does not sleep.
 - Render gives 750 free instance hours a month per workspace; one service running all month uses at most 744.
 - Supabase pauses a free project after a week without activity. Data is kept; open the project in the Supabase dashboard to resume it.
 - Supabase free storage is 1 GB in total (files and backups together), 50 MB per file, and 500 MB of database.

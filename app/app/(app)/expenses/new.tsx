@@ -1,15 +1,15 @@
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { ActivityIndicator, Text } from 'react-native';
+import { ActivityIndicator } from 'react-native';
 
 import { useAction, useApi } from '../../../src/api/hooks';
 import type { Expense, ExpenseCategory } from '../../../src/api/types';
 import { useUser } from '../../../src/auth/AuthProvider';
 import { useI18n } from '../../../src/i18n';
-import { color, type } from '../../../src/theme';
+import { color } from '../../../src/theme';
 import { ActionError, Section } from '../../../src/ui/data';
 import { dateProblem, dec, DateField, isDecimal, localName, NumField, SelectField, StoreSelect, today } from '../../../src/ui/form';
-import { Button, Field, Screen } from '../../../src/ui/kit';
+import { Button, Field, FieldRow, Screen } from '../../../src/ui/kit';
 
 export default function NewExpenseScreen() {
   const { t, lang } = useI18n();
@@ -38,25 +38,22 @@ export default function NewExpenseScreen() {
   return (
     <Screen title={t.expenses.new} back="/expenses">
       <Section>
-        {admin ? (
-          <>
-            <StoreSelect value={store} onChange={setStore} />
-            {tried && !store ? <Text style={[type.small, { color: color.danger }]}>{t.common.required}</Text> : null}
-          </>
-        ) : null}
-        {categories.isPending ? (
-          <ActivityIndicator color={color.brand} />
-        ) : (
-          <SelectField
-            label={t.expenses.category}
-            value={category}
-            options={(categories.data ?? []).map((c) => ({ value: c.id, label: localName(lang, c) }))}
-            onChange={setCategory}
-          />
-        )}
-        {tried && !category ? <Text style={[type.small, { color: color.danger }]}>{t.common.required}</Text> : null}
-        <NumField label={t.common.amount} value={amount} onChange={setAmount} error={tried && !amountOk ? t.errors.invalid_amount : null} />
-        <DateField label={t.expenses.expenseDate} value={day} onChange={setDay} max={today()} />
+        <FieldRow>
+          {admin ? <StoreSelect branchesOnly value={store} onChange={setStore} error={tried && !store ? t.common.required : null} /> : null}
+          {categories.isPending ? (
+            <ActivityIndicator color={color.brand} />
+          ) : (
+            <SelectField
+              label={t.expenses.category}
+              value={category}
+              options={(categories.data ?? []).map((c) => ({ value: c.id, label: localName(lang, c) }))}
+              onChange={setCategory}
+              error={tried && !category ? t.common.required : null}
+            />
+          )}
+          <NumField label={t.common.amount} value={amount} onChange={setAmount} error={tried && !amountOk ? t.errors.invalid_amount : null} />
+          <DateField label={t.expenses.expenseDate} value={day} onChange={setDay} max={today()} />
+        </FieldRow>
         <Field
           label={t.expenses.description}
           value={description}
