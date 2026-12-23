@@ -1,17 +1,21 @@
 # Render: web app and API in one image (one free web service). Build context: repository root.
+FROM rust:1-trixie@sha256:df62ac7989cb1de3fe91497ed50fdb5148534baafcb75bdabef0a5f7b965f7a2 AS api
+WORKDIR /src
+COPY backend/ .
+# Render's builder has 8 GB; the default is one compiler per CPU core.
+ENV CARGO_BUILD_JOBS=2
+RUN cargo build --release --locked -p elosung-api
+
 FROM node:24-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8 AS web
 WORKDIR /app
 RUN npm install -g corepack@latest && corepack enable
 COPY app/package.json app/pnpm-lock.yaml app/pnpm-workspace.yaml ./
 RUN pnpm install --frozen-lockfile
 COPY app/ .
+# Unused here: makes the export wait for the Rust build, so their memory peaks do not add up.
+COPY --from=api /src/target/release/elosung-api /tmp/api-built
 ARG EXPO_PUBLIC_API_URL
-RUN test -n "$EXPO_PUBLIC_API_URL" && pnpm exec expo export --platform web --output-dir dist
-
-FROM rust:1-trixie@sha256:df62ac7989cb1de3fe91497ed50fdb5148534baafcb75bdabef0a5f7b965f7a2 AS api
-WORKDIR /src
-COPY backend/ .
-RUN cargo build --release --locked -p elosung-api
+RUN test -n "$EXPO_PUBLIC_API_URL" && pnpm exec expo export --platform web --output-dir dist --max-workers 2
 
 FROM caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0 AS caddy
 

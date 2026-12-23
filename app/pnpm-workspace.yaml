@@ -1,3 +1,7 @@
 allowBuilds:
   # Ships prebuilt binaries; its install script only builds a fallback from source.
   '@parcel/watcher': false
+overrides:
+  # react-native-svg pins css-select 5, whose domutils 3 has high advisories (GHSA-42h4-gpjh-8xhf, GHSA-67qx-9g9r-35qr).
+  # css-select 5's default adapter needs isTag, which domutils 4 dropped; react-native-svg passes its own adapter.
+  'css-select@5>domutils': 4.1.2
