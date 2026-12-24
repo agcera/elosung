@@ -28,6 +28,18 @@ test('admin sees the dashboard', async () => {
   await expect(page.getByText('Sales this month')).toBeVisible();
 });
 
+test('the homepage opened from the dashboard shares no gradient names with the one under it', async () => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Dashboard' }).click();
+  await expect(page.getByText('Sales this month')).toBeVisible();
+  if (test.info().project.name === 'phone') return;
+  await page.getByRole('link', { name: 'Home' }).first().click();
+  await expect(page.getByRole('heading', { name: /Everything your home/ }).last()).toBeVisible();
+  const ids = await page.locator('svg [id]').evaluateAll((els) => els.map((e) => e.id));
+  expect(ids.length).toBeGreaterThan(0);
+  expect(new Set(ids).size).toBe(ids.length);
+});
+
 test('admin runs the full business report per store and per day', async () => {
   await page.goto('/reports');
   if (test.info().project.name === 'phone') await choose(page, 'Report', 'Full business report');

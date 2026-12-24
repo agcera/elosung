@@ -62,7 +62,7 @@ export function AuthCard({ title, intro, children }: { title: string; intro?: st
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         {phone ? (
           <View style={{ flex: 1 }}>
-            <GlowBackdrop id="auth" />
+            <GlowBackdrop />
             <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', padding: space.lg, gap: 28 }} keyboardShouldPersistTaps="handled">
               <Reveal>{logo}</Reveal>
               {form}
@@ -71,7 +71,7 @@ export function AuthCard({ title, intro, children }: { title: string; intro?: st
         ) : (
           <View style={{ flex: 1, flexDirection: 'row' }}>
             <View style={{ flex: 1, overflow: 'hidden' }}>
-              <GlowBackdrop id="auth" />
+              <GlowBackdrop />
               <View style={{ flex: 1, padding: 56, justifyContent: 'space-between', gap: 40 }}>
                 <Reveal>{logo}</Reveal>
                 <View style={{ gap: 32, maxWidth: 520 }}>
@@ -100,7 +100,7 @@ export function AuthCard({ title, intro, children }: { title: string; intro?: st
               </View>
             </View>
             <View style={{ flex: 1, overflow: 'hidden' }}>
-              <SoftBackdrop id="auth-form" />
+              <SoftBackdrop />
               <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', padding: 40 }} keyboardShouldPersistTaps="handled">
                 {form}
               </ScrollView>

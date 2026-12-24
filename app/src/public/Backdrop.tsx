@@ -1,12 +1,17 @@
+import { useId } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Svg, { Circle, Defs, LinearGradient, Pattern, RadialGradient, Rect, Stop } from 'react-native-svg';
 
 import { color } from '../theme';
 
+/** Unique per mounted copy: screens under the current one stay in the page, and url(#id) finds the first match, hidden or not. */
+export const useSvgId = () => useId().replace(/\W/g, '');
+
 /** Deep pine field with soft saffron and green glows and a faint dot grid, for dark bands. */
-export function GlowBackdrop({ id }: { id: string }) {
+export function GlowBackdrop() {
+  const id = useSvgId();
   return (
-    <View style={StyleSheet.absoluteFill} pointerEvents="none">
+    <View style={[StyleSheet.absoluteFill, { backgroundColor: color.brandDark }]} pointerEvents="none">
       <Svg width="100%" height="100%" viewBox="0 0 1200 800" preserveAspectRatio="xMidYMid slice">
         <Defs>
           <LinearGradient id={`${id}-base`} x1="0" y1="0" x2="1" y2="1">
@@ -36,7 +41,8 @@ export function GlowBackdrop({ id }: { id: string }) {
 }
 
 /** Very light mint wash with one saffron glow, for light bands that need some depth. */
-export function SoftBackdrop({ id }: { id: string }) {
+export function SoftBackdrop() {
+  const id = useSvgId();
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="none">
       <Svg width="100%" height="100%" viewBox="0 0 1200 800" preserveAspectRatio="xMidYMid slice">

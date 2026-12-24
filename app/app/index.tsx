@@ -35,11 +35,12 @@ function HomeBody() {
   const phone = kind === 'phone';
   const site = useSite();
   const popular = useApi<Page<PublicProduct>>(`/public/products${qs({ sort: 'popular', per_page: 8 })}`);
+  const featured = useApi<Page<PublicProduct>>(`/public/products${qs({ sort: 'photos', per_page: 3 })}`);
   const products = popular.data?.items ?? [];
 
   return (
     <>
-      <Hero site={site.data} products={products} />
+      <Hero site={site.data} products={featured.isPending ? null : (featured.data?.items ?? [])} />
       <CategoryTicker products={products} />
       <Popular popular={popular} showPrices={!!site.data?.show_prices} />
       <Steps />
@@ -49,7 +50,7 @@ function HomeBody() {
   );
 }
 
-function Hero({ site, products }: { site?: PublicSite; products: PublicProduct[] }) {
+function Hero({ site, products }: { site?: PublicSite; products: PublicProduct[] | null }) {
   const { t, lang } = useI18n();
   const router = useRouter();
   const kind = useLayoutKind();
@@ -58,7 +59,7 @@ function Hero({ site, products }: { site?: PublicSite; products: PublicProduct[]
   const size = phone ? 38 : kind === 'tablet' ? 52 : 64;
   return (
     <View style={{ overflow: 'hidden' }}>
-      <GlowBackdrop id="hero" />
+      <GlowBackdrop />
       <View
         style={{
           width: '100%',
@@ -114,18 +115,18 @@ function Swoosh({ width }: { width: number }) {
   );
 }
 
-/** Up to three real product photos as a tilted, gently floating stack; a branded card when there are none. */
-function HeroCollage({ products, compact }: { products: PublicProduct[]; compact: boolean }) {
+/** Up to three products, photos first, as a tilted floating stack; empty cards while loading (null), a branded card when there are none. */
+function HeroCollage({ products, compact }: { products: PublicProduct[] | null; compact: boolean }) {
   const { t, lang } = useI18n();
-  const withPhoto = products.filter((p) => p.image_key);
-  const picks = (withPhoto.length >= 2 ? withPhoto : products).slice(0, 3);
+  const picks: (PublicProduct | null)[] = products ?? [null, null, null];
   const h = compact ? 320 : 440;
   const card = compact ? 170 : 230;
   const name = (p: PublicProduct) => (lang === 'rw' ? p.name_rw : p.name_en);
+  // Front card first, so the best product is never covered.
   const spots = [
-    { left: '2%', top: compact ? 56 : 72, rotate: '-6deg', offset: 0 },
-    { right: '2%', top: compact ? 16 : 24, rotate: '5deg', offset: 900 },
-    { left: compact ? '18%' : '26%', bottom: 0, rotate: '-1deg', offset: 1800 },
+    { left: compact ? '18%' : '26%', bottom: 0, rotate: '-1deg', offset: 1800, zIndex: 3 },
+    { right: '2%', top: compact ? 16 : 24, rotate: '5deg', offset: 900, zIndex: 1 },
+    { left: '2%', top: compact ? 56 : 72, rotate: '-6deg', offset: 0, zIndex: 0 },
   ] as const;
   return (
     <Reveal delay={200} distance={40} style={{ width: '100%', maxWidth: 520, height: h }}>
@@ -133,12 +134,16 @@ function HeroCollage({ products, compact }: { products: PublicProduct[]; compact
         picks.map((p, i) => {
           const { rotate, offset, ...pos } = spots[i];
           return (
-            <Float key={p.id} offset={offset} amplitude={10} style={{ position: 'absolute', ...pos, width: card, zIndex: i === 2 ? 3 : i }}>
+            <Float key={i} offset={offset} amplitude={10} style={{ position: 'absolute', ...pos, width: card }}>
               <View style={{ transform: [{ rotate }], backgroundColor: color.surface, borderRadius: 20, padding: 10, gap: 8, shadowColor: '#000', shadowOpacity: 0.3, shadowRadius: 30, shadowOffset: { width: 0, height: 18 }, elevation: 12 }}>
-                <ProductPhoto productId={p.id} imageKey={p.image_key} label={name(p)} style={{ borderRadius: 14 }} />
-                {i === 2 ? (
+                {p ? (
+                  <ProductPhoto productId={p.id} imageKey={p.image_key} label={name(p)} style={{ borderRadius: 14 }} />
+                ) : (
+                  <View style={{ aspectRatio: 1, borderRadius: 14, backgroundColor: color.brandTint }} />
+                )}
+                {i === 0 ? (
                   <Text numberOfLines={1} style={[body(13, font.semibold), { color: color.ink, paddingHorizontal: 4 }]}>
-                    {name(p)}
+                    {p ? name(p) : ' '}
                   </Text>
                 ) : null}
               </View>
@@ -222,7 +227,7 @@ function Steps() {
   const phone = useLayoutKind() === 'phone';
   return (
     <View style={{ overflow: 'hidden' }}>
-      <SoftBackdrop id="steps" />
+      <SoftBackdrop />
       <Band style={{ paddingVertical: phone ? 56 : 96, gap: 40 }}>
         <Reveal>
           <SectionHead eyebrow={t.site.stepsEyebrow} title={t.site.stepsTitle} intro={t.site.stepsIntro} />
@@ -285,7 +290,7 @@ function Cta({ site, phone }: { site: ReturnType<typeof useSite>; phone: boolean
     <View style={{ paddingHorizontal: phone ? space.lg : space.xl, paddingBottom: phone ? 56 : 96 }}>
       <Reveal style={{ width: '100%', maxWidth: CONTENT_WIDTH, alignSelf: 'center' }}>
         <View style={{ borderRadius: 32, overflow: 'hidden' }}>
-          <GlowBackdrop id="cta" />
+          <GlowBackdrop />
           <View style={{ padding: phone ? 28 : 56, flexDirection: phone ? 'column' : 'row', gap: phone ? 32 : 48, alignItems: phone ? 'stretch' : 'center' }}>
             <View style={{ flex: phone ? undefined : 1.2, gap: 24 }}>
               <SectionHead light eyebrow={t.site.contactTitle} title={t.site.ctaTitle} intro={t.site.ctaText} />

@@ -179,6 +179,11 @@ async fn product_images_are_checked_stored_and_served_publicly(pool: PgPool) {
         "shrunk to the longest side"
     );
 
+    let popular = public(&fx.a, "/public/products").await;
+    assert_eq!(popular.body["items"][0]["id"], fx.cable.as_str());
+    let photos = public(&fx.a, "/public/products?sort=photos").await;
+    assert_eq!(photos.body["items"][0]["id"], fx.socket.as_str());
+
     let marketer = staff_token(&fx.a, &fx.admin, "MARKETER", "m@example.test", None).await;
     let denied =
         fx.a.send_bytes("PUT", &path, &marketer, "image/png", png(8, 8, 1))

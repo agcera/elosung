@@ -460,6 +460,7 @@ async fn public_products(
     let show_prices = load_settings(&state.db).await?.show_prices;
     let order = match f.sort.as_deref().unwrap_or("popular") {
         "popular" => "sold DESC, p.created_at DESC",
+        "photos" => "(p.image_key IS NULL), sold DESC, p.created_at DESC",
         "name" => "lower(p.name_en)",
         "newest" => "p.created_at DESC",
         "price_asc" if show_prices => "cp.price ASC NULLS LAST, lower(p.name_en)",

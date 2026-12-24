@@ -39,7 +39,7 @@ export function Screen({
   const enter = useEnter();
   return (
     <SafeAreaView style={styles.screen} edges={['top', 'left', 'right']}>
-      <SoftBackdrop id="screen" />
+      <SoftBackdrop />
       <ScrollView contentContainerStyle={styles.screenBody} keyboardShouldPersistTaps="handled">
         <Animated.View style={[{ gap: space.lg }, enter]}>
         {back ? (

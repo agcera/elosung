@@ -7,6 +7,7 @@ import { qs } from '../src/api/client';
 import { useApi } from '../src/api/hooks';
 import type { Page, PublicProduct } from '../src/api/types';
 import { fill, useI18n } from '../src/i18n';
+import { useSvgId } from '../src/public/Backdrop';
 import { Band, ProductGrid, PublicShell, useSite } from '../src/public/PublicShell';
 import { Reveal } from '../src/public/motion';
 import { body, PageHero, webTransition } from '../src/public/ui';
@@ -34,6 +35,7 @@ function CatalogueBody() {
   const [q, setQ] = useState('');
   const [category, setCategory] = useState('');
   const [sort, setSort] = useState<Sort>('popular');
+  const fadeId = useSvgId();
   const [page, setPage] = useState(1);
 
   useEffect(() => {
@@ -65,7 +67,7 @@ function CatalogueBody() {
 
   return (
     <>
-      <PageHero id="catalogue" title={t.site.catalogueTitle} icons={['products', 'search', 'store']}>
+      <PageHero title={t.site.catalogueTitle} icons={['products', 'search', 'store']}>
         <SearchBox value={search} onChange={setSearch} placeholder={t.site.searchHint} label={t.common.search} />
       </PageHero>
       <Band style={{ paddingVertical: phone ? 28 : 40, gap: 24 }}>
@@ -93,12 +95,12 @@ function CatalogueBody() {
               <View pointerEvents="none" style={{ position: 'absolute', right: 0, top: 0, bottom: 0, width: 48 }}>
                 <Svg width="100%" height="100%" preserveAspectRatio="none" viewBox="0 0 48 10">
                   <Defs>
-                    <LinearGradient id="pill-fade" x1="0" y1="0" x2="1" y2="0">
+                    <LinearGradient id={fadeId} x1="0" y1="0" x2="1" y2="0">
                       <Stop offset="0" stopColor={color.canvas} stopOpacity="0" />
                       <Stop offset="1" stopColor={color.canvas} stopOpacity="1" />
                     </LinearGradient>
                   </Defs>
-                  <Rect width="48" height="10" fill="url(#pill-fade)" />
+                  <Rect width="48" height="10" fill={`url(#${fadeId})`} />
                 </Svg>
               </View>
             ) : null}

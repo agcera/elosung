@@ -81,7 +81,7 @@ function QuoteBody() {
   if (sent) {
     return (
       <View style={{ overflow: 'hidden', flex: 1 }}>
-        <SoftBackdrop id="quote-sent" />
+        <SoftBackdrop />
         <Band style={{ paddingVertical: phone ? 56 : 112, alignItems: 'center' }}>
           <Reveal style={{ width: '100%', maxWidth: 560 }}>
             <Panel style={{ alignItems: 'center', padding: phone ? 28 : 48, gap: 20 }}>
@@ -107,7 +107,7 @@ function QuoteBody() {
 
   return (
     <>
-      <PageHero id="quote" title={s.quoteTitle} intro={s.quoteIntro} icons={['send', 'products', 'check']} />
+      <PageHero title={s.quoteTitle} intro={s.quoteIntro} icons={['send', 'products', 'check']} />
       <Band style={{ paddingVertical: phone ? 28 : 56 }}>
         <View style={{ flexDirection: phone ? 'column' : 'row', gap: 28, alignItems: 'flex-start' }}>
           <View style={{ flex: phone ? undefined : 3, gap: 20, width: phone ? '100%' : undefined }}>
@@ -194,7 +194,7 @@ function QuoteBody() {
           </View>
           <Reveal delay={160} style={[{ flex: phone ? undefined : 2, width: phone ? '100%' : undefined }, !phone && Platform.OS === 'web' ? ({ position: 'sticky', top: 96 } as object) : null]}>
             <View style={{ borderRadius: 28, overflow: 'hidden' }}>
-              <GlowBackdrop id="quote-contact" />
+              <GlowBackdrop />
               <View style={{ padding: 28, gap: 16 }}>
                 <Text style={[display(26), { color: '#FFFFFF' }]}>{s.contactTitle}</Text>
                 <Text style={[body(15), { color: color.onDarkMuted }]}>{s.contactIntro}</Text>
