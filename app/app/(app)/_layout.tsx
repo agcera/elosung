@@ -92,7 +92,7 @@ function SidebarShell({ compact }: { compact: boolean }) {
       <SafeAreaView
         edges={['top', 'bottom', 'left']}
         style={{
-          width: compact ? 120 : 248,
+          width: compact ? 96 : 248,
           backgroundColor: color.surface,
           borderRightWidth: 1,
           borderRightColor: color.border,
@@ -105,7 +105,7 @@ function SidebarShell({ compact }: { compact: boolean }) {
             </Pressable>
           </Link>
         </View>
-        <ScrollView accessibilityRole="menu" contentContainerStyle={{ gap: space.xs, paddingHorizontal: space.sm, paddingBottom: space.lg }}>
+        <ScrollView accessibilityRole="menu" contentContainerStyle={{ gap: space.xs, paddingHorizontal: compact ? space.xs : space.sm, paddingBottom: space.lg }}>
           {items.map((item) => {
             const active = item.items.some((n) => pathname === n.href || pathname.startsWith(`${n.href}/`));
             const count = groupCount(counts, item);
@@ -120,8 +120,8 @@ function SidebarShell({ compact }: { compact: boolean }) {
                     flexDirection: compact ? 'column' : 'row',
                     alignItems: 'center',
                     gap: compact ? space.xs : space.md,
-                    paddingVertical: compact ? space.md : 10,
-                    paddingHorizontal: space.md,
+                    paddingVertical: compact ? space.sm : 10,
+                    paddingHorizontal: compact ? 2 : space.md,
                     borderRadius: 12,
                     backgroundColor: active
                       ? color.brandTint
@@ -145,7 +145,7 @@ function SidebarShell({ compact }: { compact: boolean }) {
                     style={[
                       compact ? type.small : type.label,
                       { color: active ? color.brandDark : color.text, textAlign: compact ? 'center' : 'left', fontFamily: active ? font.bold : font.medium },
-                      compact ? null : { flex: 1 },
+                      compact ? { fontSize: 11, lineHeight: 14 } : { flex: 1 },
                     ]}
                   >
                     {item.label(t)}
