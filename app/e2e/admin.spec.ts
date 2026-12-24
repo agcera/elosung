@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 
-import { choose } from './support';
+import { choose, newPage } from './support';
 
 const email = process.env.E2E_ADMIN_EMAIL;
 const password = process.env.E2E_ADMIN_PASSWORD;
@@ -12,8 +12,7 @@ test.describe.configure({ mode: 'serial' });
 let page: Page;
 
 test.beforeAll(async ({ browser }, info) => {
-  const { viewport, userAgent, deviceScaleFactor, isMobile, hasTouch, baseURL } = info.project.use;
-  page = await browser.newPage({ viewport, userAgent, deviceScaleFactor, isMobile, hasTouch, baseURL });
+  page = await newPage(browser, info);
   await page.goto('/sign-in');
   await page.getByLabel('Email or username').fill(email!);
   await page.getByRole('textbox', { name: 'Password', exact: true }).fill(password!);
@@ -48,6 +47,48 @@ test('a product opens in a dialog and is edited on its own page', async () => {
   await expect(dialog.getByText('3,000').first()).toBeVisible();
   await dialog.getByRole('button', { name: 'Edit' }).click();
   await expect(page.getByLabel('Name (English)')).toHaveValue('Socket');
+});
+
+test('a new product is created with its picture', async () => {
+  const name = `Cable ${test.info().project.name}`;
+  await page.goto('/products/new');
+  expect(await page.evaluate(() => fetch(URL.createObjectURL(new Blob(['x']))).then(() => 'read', () => 'blocked'))).toBe('blocked');
+  const chooser = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: 'Add picture' }).click();
+  await (await chooser).setFiles('assets/icon.png');
+  await expect(page.getByRole('button', { name: 'Change picture' })).toBeVisible();
+  await choose(page, 'Category', 'Electrical');
+  await page.getByLabel('Name (English)').fill(name);
+  await page.getByLabel('Name (Kinyarwanda)').fill(name);
+  await page.getByLabel('Unit').fill('m');
+  await page.getByLabel('Selling price').fill('1500');
+  await page.getByRole('button', { name: 'Create' }).click();
+  const picture = page.getByRole('dialog').locator('img');
+  await expect(picture).toHaveCount(1);
+  const src = await picture.getAttribute('src');
+  expect((await page.request.get(src!)).headers()['content-type']).toContain('image/');
+});
+
+test('a refused picture keeps the new product and opens it to try again', async () => {
+  const name = `Lamp ${test.info().project.name}`;
+  await page.goto('/products/new');
+  const chooser = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: 'Add picture' }).click();
+  await (await chooser).setFiles({ name: 'lamp.png', mimeType: 'image/png', buffer: Buffer.from('not an image') });
+  await expect(page.getByRole('button', { name: 'Change picture' })).toBeVisible();
+  await choose(page, 'Category', 'Electrical');
+  await page.getByLabel('Name (English)').fill(name);
+  await page.getByLabel('Name (Kinyarwanda)').fill(name);
+  await page.getByLabel('Unit').fill('pc');
+  await page.getByLabel('Selling price').fill('2000');
+  await page.getByRole('button', { name: 'Create' }).click();
+  await expect(page.getByText('its picture was not saved')).toBeVisible();
+  await expect(page.getByLabel('Name (English)')).toHaveValue(name);
+  const retry = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: 'Add picture' }).click();
+  await (await retry).setFiles('assets/icon.png');
+  await expect(page.getByRole('button', { name: 'Change picture' })).toBeVisible();
+  await expect(page.getByText('its picture was not saved')).toHaveCount(0);
 });
 
 test('admin opens an audit entry', async () => {

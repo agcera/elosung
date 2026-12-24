@@ -7,6 +7,7 @@ import { useUser } from '../auth/AuthProvider';
 import { api, qs } from '../api/client';
 import { saveFile } from '../api/files';
 import { useApi } from '../api/hooks';
+import { readPicked } from '../api/pickedFile';
 import { dateTime } from '../format';
 import { fill, useI18n } from '../i18n';
 import { color, space, type } from '../theme';
@@ -47,7 +48,7 @@ export async function pickAttachment(): Promise<PickedFile | null> {
   const picked = await DocumentPicker.getDocumentAsync({ type: TYPES, copyToCacheDirectory: true });
   const asset = picked.canceled ? null : picked.assets[0];
   if (!asset) return null;
-  const blob = await (await fetch(asset.uri)).blob();
+  const blob = await readPicked(asset);
   if (blob.size > MAX_ATTACHMENT_BYTES) throw new FileTooLarge();
   return { name: asset.name, blob, type: asset.mimeType || blob.type || 'application/octet-stream' };
 }

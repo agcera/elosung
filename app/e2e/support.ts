@@ -10,10 +10,30 @@ export const env = {
   apiUrl: `${process.env.E2E_API_URL}/api/v1`,
 };
 
+/** Applies the connect-src rule of deploy/render/Caddyfile, which the dev server does not send. */
+export async function enforceConnectPolicy(page: Page) {
+  await page.addInitScript((policy) => {
+    const add = () => {
+      if (!document.head) return false;
+      const meta = document.createElement('meta');
+      meta.httpEquiv = 'Content-Security-Policy';
+      meta.content = policy;
+      document.head.prepend(meta);
+      return true;
+    };
+    if (!add()) {
+      const seen = new MutationObserver(() => add() && seen.disconnect());
+      seen.observe(document, { childList: true, subtree: true });
+    }
+  }, `connect-src 'self' ${process.env.E2E_API_URL} ws:`);
+}
+
 /** A page with the project's device settings; one per person in a flow. */
 export async function newPage(browser: Browser, info: TestInfo): Promise<Page> {
   const { viewport, userAgent, deviceScaleFactor, isMobile, hasTouch, baseURL } = info.project.use;
-  return browser.newPage({ viewport, userAgent, deviceScaleFactor, isMobile, hasTouch, baseURL });
+  const page = await browser.newPage({ viewport, userAgent, deviceScaleFactor, isMobile, hasTouch, baseURL });
+  await enforceConnectPolicy(page);
+  return page;
 }
 
 export async function signIn(page: Page, identifier: string, password: string) {

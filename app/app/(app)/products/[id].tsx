@@ -1,3 +1,4 @@
+import { useQueryClient } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { ActivityIndicator, View } from 'react-native';
@@ -11,7 +12,7 @@ import { color, space } from '../../../src/theme';
 import { ActionError, Check, ErrorRetry, KV, Section } from '../../../src/ui/data';
 import { dec, isDecimal, localName, NumField, SelectField } from '../../../src/ui/form';
 import { Banner, Button, Field, FieldRow, Screen } from '../../../src/ui/kit';
-import { ProductImageEditor } from '../../../src/ui/ProductImage';
+import { PendingProductImage, ProductImageEditor, uploadProductImage, type PickedImage } from '../../../src/ui/ProductImage';
 
 type Form = {
   category_id: string;
@@ -39,7 +40,7 @@ const priceOk = (s: string) => isDecimal(s) && Number(dec(s)) > 0;
 
 /** Create or edit form; the details are read in the dialog on the list. */
 export default function ProductScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, image } = useLocalSearchParams<{ id: string; image?: string }>();
   const isNew = id === 'new';
   const { t, lang } = useI18n();
   const user = useUser();
@@ -64,6 +65,7 @@ export default function ProductScreen() {
     <Screen title={p ? localName(lang, p) : t.products.new} back="/products">
       {p ? (
         <Section>
+          {image === 'failed' && !p.image_key ? <Banner tone="danger">{t.products.imageNotSaved}</Banner> : null}
           <FieldRow min={280}>
             <ProductImageEditor productId={p.id} imageKey={p.image_key} label={localName(lang, p)} />
             <SetPrice product={p} />
@@ -94,6 +96,9 @@ function ProductForm({ product }: { product?: Product }) {
       : blank,
   );
   const [tried, setTried] = useState(false);
+  const [image, setImage] = useState<PickedImage | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const qc = useQueryClient();
   const create = useAction<object, Product>('POST', '/products');
   const update = useAction<object, Product>('PATCH', `/products/${product?.id}`);
   const action = product ? update : create;
@@ -102,6 +107,21 @@ function ProductForm({ product }: { product?: Product }) {
   const req = (v: string) => (tried && !v.trim() ? t.common.required : null);
   const priceBad = !product && !priceOk(f.price);
   const minBad = !isDecimal(f.min_stock);
+
+  const finish = async (p: Product) => {
+    if (image) {
+      setUploading(true);
+      try {
+        await uploadProductImage(p.id, image);
+        await qc.invalidateQueries();
+      } catch {
+        // The product exists now, so the picture is retried on its own page instead of creating it twice.
+        router.replace(`/products/${p.id}?image=failed`);
+        return;
+      }
+    }
+    router.dismissTo(`/products?view=${p.id}`);
+  };
 
   const submit = () => {
     setTried(true);
@@ -115,11 +135,12 @@ function ProductForm({ product }: { product?: Product }) {
       min_stock: dec(f.min_stock),
       ...(product ? { is_active: f.is_active } : { price: dec(f.price) }),
     };
-    action.mutate(body, { onSuccess: (p) => router.dismissTo(`/products?view=${p.id}`) });
+    action.mutate(body, { onSuccess: finish });
   };
 
   return (
     <Section>
+      {!product ? <PendingProductImage image={image} onChange={setImage} /> : null}
       <FieldRow>
         <Field label={t.products.nameEn} value={f.name_en} onChangeText={set('name_en')} error={req(f.name_en)} />
         <Field label={t.products.nameRw} value={f.name_rw} onChangeText={set('name_rw')} error={req(f.name_rw)} />
@@ -155,7 +176,7 @@ function ProductForm({ product }: { product?: Product }) {
       />
       {product ? <Check label={t.common.active} value={f.is_active} onChange={set('is_active')} /> : null}
       <ActionError error={action.error} />
-      <Button label={product ? t.common.save : t.common.create} busy={action.isPending} onPress={submit} />
+      <Button label={product ? t.common.save : t.common.create} busy={action.isPending || uploading} onPress={submit} />
     </Section>
   );
 }

@@ -13,12 +13,16 @@ let mockUser: Me = users.marketer;
 let mockParams: Record<string, string> = {};
 jest.mock('expo-router', () => ({ useRouter: () => mockRouter, useLocalSearchParams: () => mockParams }));
 jest.mock('../auth/AuthProvider', () => ({ useUser: () => mockUser }));
+jest.mock('expo-image-picker', () => ({
+  launchImageLibraryAsync: async () => ({ canceled: false, assets: [{ uri: 'file://cable.png', mimeType: 'image/png' }] }),
+}));
 jest.mock('expo-crypto', () => ({ randomUUID: () => 'idem-key-0001' }));
 
 const opt = (label: string) => fill(en.common.optional, { label });
 
 beforeEach(() => {
   mockRouter.replace.mockClear();
+  mockRouter.dismissTo.mockClear();
   mockParams = {};
 });
 
@@ -163,5 +167,37 @@ describe('new product', () => {
       min_stock: '0',
       price: '1500',
     });
+  });
+
+  const createWithPicture = async (upload: { status: number; json?: unknown }) => {
+    const calls = fakeApi([
+      ['GET', '/categories', { json: [{ id: 'cat-1', name_en: 'Electrical', name_rw: 'Amashanyarazi', description: null, is_active: true }] }],
+      ['GET', 'file://cable.png', {}],
+      ['POST', '/products', { status: 201, json: { id: 'p-new' } }],
+      ['PUT', '/products/p-new/image', upload],
+    ]);
+    await renderScreen(<ProductScreen />);
+    await press(en.products.addImage);
+    await screen.findByText(en.products.replaceImage);
+    await pick(en.products.category, 'Electrical');
+    await type(en.products.nameEn, 'Cable');
+    await type(en.products.nameRw, 'Umugozi');
+    await type(en.products.unit, 'm');
+    await type(en.products.price, '1500');
+    await press(en.common.create);
+    return calls;
+  };
+
+  it('uploads the chosen picture after creating the product', async () => {
+    const calls = await createWithPicture({ status: 204 });
+    await waitFor(() => expect(mockRouter.dismissTo).toHaveBeenCalledWith('/products?view=p-new'));
+    expect(writes(calls).map((c) => `${c.method} ${c.path}`)).toEqual(['POST /products', 'PUT /products/p-new/image']);
+  });
+
+  it('opens the created product when its picture is refused', async () => {
+    const calls = await createWithPicture({ status: 422, json: { error: { code: 'invalid_image', message: 'x' } } });
+    await waitFor(() => expect(mockRouter.replace).toHaveBeenCalledWith('/products/p-new?image=failed'));
+    expect(mockRouter.dismissTo).not.toHaveBeenCalled();
+    expect(writes(calls).filter((c) => c.method === 'POST')).toHaveLength(1);
   });
 });
