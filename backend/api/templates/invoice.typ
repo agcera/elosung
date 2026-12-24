@@ -78,8 +78,14 @@
 
 #grid(
   columns: (1fr, auto),
-  align: (left + bottom, right + bottom),
-  wordmark(data.company),
+  align: (left + horizon, right + bottom),
+  grid(
+    columns: 2,
+    column-gutter: 8pt,
+    align: horizon,
+    image("logo.png", width: 24mm),
+    wordmark(data.company),
+  ),
   text(size: 14pt, weight: "bold", tracking: 0.5pt, fill: ink, t.title),
 )
 #v(-4pt)
