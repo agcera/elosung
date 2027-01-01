@@ -13,7 +13,7 @@ Test files are under `backend/api/tests/`; "db" = `db_rules.rs`, "auth" = `auth_
 | Flutter web + Android admin APK | Changed | Expo (React Native) for web, Android and iOS, all roles (plan §1) |
 | Rust, Axum, Tokio; PostgreSQL with SQLx migrations | Done | `backend/`, `backend/migrations/` |
 | Docker Compose for local services | Done | `deploy/docker-compose.yml` (postgres, mailpit) |
-| HTTPS reverse proxy | Done (not deployed) | Caddy: `deploy/Caddyfile`, `deploy/docker-compose.prod.yml` |
+| HTTPS reverse proxy | Done | Live: Cloudflare tunnel to Caddy, `deploy/ansible/templates/Caddyfile.j2`. Whole stack, not deployed: `deploy/Caddyfile`, `deploy/docker-compose.prod.yml` |
 | RWF, Africa/Kigali, UTC timestamps, no float money | Done | `NUMERIC` columns, decimal strings in JSON |
 | Gross profit only, no expense module | Changed | Expenses per store and net profit added (plan §5b); reports "profit" |
 
@@ -96,9 +96,9 @@ Test files are under `backend/api/tests/`; "db" = `db_rules.rs`, "auth" = `auth_
 | Admin, manager, marketer and customer screens | Done | `app/app/(app)/`; phases 7b and 7c in the plan |
 | Audit log screen and API | Done | `GET /audit`, `/audit/tables` (admin); `app/app/(app)/audit.tsx`; `reports_api.rs::audit_log_is_listed_for_admin_only`; e2e. Sign-in session rows are hidden unless that table is picked |
 | Who is online and what users did (owner request 2026-12-29) | Done | `POST /activity/ping`, `/activity/errors` from the app; `GET /activity/now`, `/usage`, `/log` (admin); `app/app/(app)/activity.tsx`; `activity_api.rs`; e2e. Signed-in users only. Reports from the iOS and Android apps not tried yet |
-| Android builds on push to `main`, offered to staff (owner request 2027-01-01) | Built, needs owner setup | `android` job in `ci.yml`, `app/eas.json`; `POST /app-builds/expo` (signed by Expo), `GET /app-builds/latest` (admin, manager, marketer); dashboard card; `app_builds_api.rs`, `dashboard.test.tsx`, e2e. A build started by hand succeeded at Expo; not yet started from GitHub or reported to the site. Setup steps in `docs/deploy.md` |
-| Search engines (owner request 2027-01-01) | Built, not deployed | `app/public/` (`robots.txt`, `sitemap.xml`, link preview tags); title, description and address per public page; Caddy marks other pages `noindex`; e2e |
-| Website installable as an app (owner request 2027-01-01) | Built, not deployed | `app/public/manifest.json` and icons; opens on the dashboard, or sign-in when signed out; e2e. Needs a connection; not tried on a phone |
+| Android builds on push to `main`, offered to staff (owner request 2027-01-01) | Done | `android` job in `ci.yml`, `app/eas.json`; `POST /app-builds/expo` (signed by Expo), `GET /app-builds/latest` (admin, manager, marketer); dashboard card; `app_builds_api.rs`, `dashboard.test.tsx`, e2e. Live: the site accepted Expo's report of a build started from GitHub; the dashboard download and a phone install are not confirmed. Setup steps in `docs/deploy.md` |
+| Search engines (owner request 2027-01-01) | Done | `app/public/` (`robots.txt`, `sitemap.xml`, link preview tags); title, description and address per public page; Caddy marks other pages `noindex`; e2e |
+| Website installable as an app (owner request 2027-01-01) | Done | `app/public/manifest.json` and icons; opens on the dashboard, or sign-in when signed out; e2e. Needs a connection; not tried on a phone |
 | Settings (quote validity etc.) | Done | Admin "Business settings" (`GET/PUT /settings`): default proforma validity, company contact details, about text, website prices on/off; `site_api.rs::admin_edits_settings_and_proformas_use_the_default_validity` |
 | Product images (`image_url?` in the brief) | Done | One picture per product, stored in object storage, JPEG/PNG/WebP up to 5 MB; `site_api.rs::product_images_are_checked_stored_and_served_publicly` |
 | Transfer correction | Done | Admin-only full reversal with reason, refused if the destination no longer holds the stock; `stock_api.rs::reversing_a_transfer_moves_stock_back_unless_it_was_used` |
@@ -106,7 +106,7 @@ Test files are under `backend/api/tests/`; "db" = `db_rules.rs`, "auth" = `auth_
 | English and Kinyarwanda, runtime switch, saved preference | Done | auth `language_preference_is_saved`; `app/src/i18n/` |
 | Native-speaker translation review | Owner | `docs/translation-checklist.md` |
 | OpenAPI document | Dropped | Owner decision |
-| Error monitoring (Sentry) | Partly | API only, off unless `SENTRY_DSN` is set; not tried with a real DSN; none in the app |
+| Error monitoring (Sentry) | Partly | API only, off unless `SENTRY_DSN` is set; set on the live server, where Sentry accepts the key, but no real error seen there yet; none in the app |
 | Argon2id, short access token, rotating refresh, HttpOnly cookie, CSRF | Done | auth `refresh_rotates_and_reuse_revokes_the_family`, `web_login_uses_httponly_cookie_and_refresh_requires_csrf` |
 | Rate-limited sign-in (failed attempts only, per 15 min: 10 per account and IP, 100 per IP; 30 per account from addresses it has never signed in from); single-use hashed tokens | Done | auth `repeated_failed_logins_are_rate_limited`, `failures_from_another_address_cannot_lock_the_owner_out`, `guessing_from_many_addresses_blocks_new_places_but_not_known_ones`, `parallel_failed_logins_cannot_exceed_the_limit`, `successful_logins_do_not_count_toward_the_limit`, `activation_token_is_single_use_and_password_policy_applies` |
 | Least-privilege DB roles | Done | `deploy/db/init-roles.sh`; API connects as `elosung_app` |

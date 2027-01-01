@@ -171,6 +171,7 @@ People can install the website from the browser: "Install app" in Chrome and Edg
 
 - `deploy/ansible/teardown.yml` has passed a syntax check only.
 - Installing the website as an app passed Chrome's own check on a local copy; it has not been tried on a phone or in Edge.
-- An Android build started by hand succeeded at Expo (2027-01-01); the `android` job has not run on GitHub, and Expo has not sent a real report yet. The webhook was tested with reports signed the way Expo documents.
+- GitHub started a build at Expo and the live site accepted Expo's report of it (2027-01-01); downloading from the dashboard and installing on a phone have not been confirmed.
+- Sentry accepts the key from the Ansible server; no real error from the live API has been seen in Sentry yet.
 - On the Ansible server, uploading a picture to Supabase storage and sending an email have not been tried yet.
 - The whole stack (`deploy/docker-compose.prod.yml`) was checked with `docker compose config` and shell syntax checks only. Its two images build; it has not been deployed.
