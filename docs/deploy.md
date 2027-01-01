@@ -37,6 +37,8 @@ The free plan pauses a project after a week without activity (open it in the das
    ansible-playbook -i deploy/ansible/inventory/production.yml deploy/ansible/site.yml
    ```
 
+Only `main` is deployed. Before it builds anything, the playbook stops unless you are on `main`, have no uncommitted files, and are on the latest commit of `main` on GitHub. In an emergency, skip these three checks for one run by adding `-e skip_main_check=true`; whatever is in your folder then goes live. The checks prevent mistakes; they do not stop someone with SSH access from deploying another way.
+
 The images are built on your machine and sent over SSH, because compiling the API would take the memory of a small server. The API applies new migrations when it starts. An older version of the API refuses to start on a database with newer migrations, so stop any other copy that uses the same database.
 
 A machine that looked the domain up before the first deploy can remember for a while that it had no address. The site then works elsewhere but not there; on a Mac, `sudo dscacheutil -flushcache; sudo killall -HUP mDNSResponder` clears it.

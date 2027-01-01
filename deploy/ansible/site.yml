@@ -16,6 +16,55 @@
     cloudflare_api: https://api.cloudflare.com/client/v4
 
   tasks:
+    # The images are built from the files on this machine, so the branch alone does not say what goes live.
+    - name: Deploy only what is on main
+      when: not (skip_main_check | default(false) | bool)
+      tags: always
+      delegate_to: localhost
+      become: false
+      block:
+        - name: Read the current branch
+          ansible.builtin.command:
+            argv: [git, -C, "{{ source_checkout }}", rev-parse, --abbrev-ref, HEAD]
+          register: branch
+          changed_when: false
+          check_mode: false
+
+        - name: Look for uncommitted files
+          ansible.builtin.command:
+            argv: [git, -C, "{{ source_checkout }}", status, --porcelain]
+          register: uncommitted
+          changed_when: false
+          check_mode: false
+
+        - name: Read the current commit
+          ansible.builtin.command:
+            argv: [git, -C, "{{ source_checkout }}", rev-parse, HEAD]
+          register: commit
+          changed_when: false
+          check_mode: false
+
+        - name: Read the latest commit of main on GitHub
+          ansible.builtin.command:
+            argv: [git, -C, "{{ source_checkout }}", ls-remote, --exit-code, origin, refs/heads/main]
+          environment:
+            GIT_TERMINAL_PROMPT: "0"
+          register: pushed_main
+          changed_when: false
+          check_mode: false
+
+        - name: Check that this is main, committed and pushed
+          ansible.builtin.assert:
+            that: item.ok | bool
+            fail_msg: "{{ item.problem }} To deploy anyway, add: -e skip_main_check=true"
+            quiet: true
+          loop:
+            - { ok: "{{ branch.stdout == 'main' }}", problem: "Deploy from main; this is {{ branch.stdout }}." }
+            - { ok: "{{ uncommitted.stdout == '' }}", problem: "Commit or remove the changed files first (git status)." }
+            - { ok: "{{ pushed_main.stdout.split()[0] == commit.stdout }}", problem: "This commit is not the latest main on GitHub; pull or push first." }
+          loop_control:
+            label: "{{ item.problem }}"
+
     - name: Check that every setting is filled in
       ansible.builtin.assert:
         that:
