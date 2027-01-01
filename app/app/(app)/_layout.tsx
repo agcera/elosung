@@ -1,6 +1,6 @@
 import { Link, Redirect, Slot, usePathname, useRouter } from 'expo-router';
 import { Tabs } from 'expo-router/js-tabs';
-import { ActivityIndicator, Platform, Pressable, ScrollView, Text, View } from 'react-native';
+import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useActivityReports } from '../../src/activity';
@@ -125,14 +125,11 @@ function SidebarShell({ compact }: { compact: boolean }) {
                     paddingVertical: compact ? space.sm : 10,
                     paddingHorizontal: compact ? 2 : space.md,
                     borderRadius: 12,
-                    backgroundColor: active
-                      ? color.brandTint
-                      : state.pressed || (state as { hovered?: boolean }).hovered
-                        ? color.canvas
-                        : 'transparent',
+                    backgroundColor: state.pressed || (state as { hovered?: boolean }).hovered ? color.canvas : 'transparent',
                     ...navMotion,
                   })}
                 >
+                  {active ? <View style={navStyles.activeTint} /> : null}
                   {active && !compact ? <View style={{ position: 'absolute', left: 0, top: 10, bottom: 10, width: 3, borderRadius: 2, backgroundColor: color.brand }} /> : null}
                   <View>
                     <Icon name={item.icon} color={tint} />
@@ -166,3 +163,13 @@ function SidebarShell({ compact }: { compact: boolean }) {
 }
 
 const navMotion = Platform.OS === 'web' ? ({ transitionProperty: 'background-color', transitionDuration: '150ms' } as object) : {};
+
+const navStyles = StyleSheet.create({
+  // A layer of its own, so the previous entry's highlight goes the moment the new one starts to fade in.
+  activeTint: {
+    ...StyleSheet.absoluteFill,
+    borderRadius: 12,
+    backgroundColor: color.brandTint,
+    ...(Platform.OS === 'web' ? ({ animationKeyframes: { from: { opacity: 0 }, to: { opacity: 1 } }, animationDuration: '150ms' } as object) : null),
+  },
+});
