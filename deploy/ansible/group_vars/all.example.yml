@@ -1,0 +1,30 @@
+# Copy to all.yml in this folder (ignored by git, chmod 600) and fill in the real values.
+app_root: /opt/elosung
+# Port on the server's own loopback address; 8080 belongs to TEK Scholars, 4000 to Agsistema.
+app_port: 8090
+
+# Public address, and the Cloudflare zone (root domain) it belongs to.
+app_domain: change-me.example.com
+cloudflare_zone_name: change-me.com
+# Token limited to that zone and its account: Zone:Read, DNS:Edit, Cloudflare Tunnel:Edit.
+cloudflare_api_token: change-me
+
+# Supabase session pooler (port 5432): elosung_app serves, the schema owner runs migrations.
+database_url: change-me
+migration_database_url: change-me
+
+# S3-compatible storage for pictures, attachments and PDFs.
+storage_endpoint: change-me
+storage_bucket: change-me
+storage_access_key_id: change-me
+storage_secret_access_key: change-me
+storage_region: auto
+
+# An active sender on the same Mailjet API key (docs/email.md).
+email_from: change-me
+email_from_name: E,Losung Ltd
+mailjet_api_key: change-me
+mailjet_secret_key: change-me
+
+# Error reporting is off while this is empty.
+sentry_dsn: ""

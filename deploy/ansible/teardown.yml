@@ -1,0 +1,106 @@
+---
+# Removes E,Losung from the server: containers, images, tunnel, DNS record and settings.
+# The database and files are on hosted services and are not touched. Docker and cloudflared stay installed.
+- name: Remove E,Losung
+  hosts: all
+  become: true
+
+  vars:
+    tunnel_credentials_file: /etc/cloudflared/elosung.json
+    cloudflare_api: https://api.cloudflare.com/client/v4
+
+  tasks:
+    - name: Check for tunnel credentials on the server
+      ansible.builtin.stat:
+        path: "{{ tunnel_credentials_file }}"
+      register: credentials_file
+
+    - name: Stop the tunnel
+      ansible.builtin.systemd:
+        name: cloudflared-elosung
+        enabled: false
+        state: stopped
+      when: credentials_file.stat.exists
+
+    - name: Remove the tunnel and its DNS record from Cloudflare
+      when: credentials_file.stat.exists
+      module_defaults:
+        ansible.builtin.uri:
+          headers:
+            Authorization: "Bearer {{ cloudflare_api_token }}"
+      block:
+        - name: Read the tunnel credentials
+          ansible.builtin.slurp:
+            path: "{{ tunnel_credentials_file }}"
+          register: credentials_content
+          no_log: true
+
+        - name: Keep the tunnel id and account
+          ansible.builtin.set_fact:
+            tunnel_id: "{{ (credentials_content.content | b64decode | from_json).TunnelID }}"
+            account_id: "{{ (credentials_content.content | b64decode | from_json).AccountTag }}"
+
+        - name: Look up the Cloudflare zone
+          ansible.builtin.uri:
+            url: "{{ cloudflare_api }}/zones?name={{ cloudflare_zone_name | urlencode }}"
+          delegate_to: localhost
+          become: false
+          register: zone
+          no_log: true
+
+        - name: Look up the DNS records that point at this tunnel
+          ansible.builtin.uri:
+            url: "{{ cloudflare_api }}/zones/{{ zone.json.result[0].id }}/dns_records?type=CNAME&content={{ tunnel_id }}.cfargotunnel.com"
+          delegate_to: localhost
+          become: false
+          register: dns
+          no_log: true
+
+        - name: Delete the DNS records
+          ansible.builtin.uri:
+            url: "{{ cloudflare_api }}/zones/{{ zone.json.result[0].id }}/dns_records/{{ item }}"
+            method: DELETE
+          loop: "{{ dns.json.result | map(attribute='id') }}"
+          delegate_to: localhost
+          become: false
+          no_log: true
+
+        - name: Delete the tunnel
+          ansible.builtin.uri:
+            url: "{{ cloudflare_api }}/accounts/{{ account_id }}/cfd_tunnel/{{ tunnel_id }}?cascade=true"
+            method: DELETE
+          delegate_to: localhost
+          become: false
+          no_log: true
+
+    - name: Check for the Compose file
+      ansible.builtin.stat:
+        path: "{{ app_root }}/docker-compose.yml"
+      register: compose_file
+
+    - name: Remove the containers and images
+      ansible.builtin.command:
+        argv: [docker, compose, -f, "{{ app_root }}/docker-compose.yml", down, --rmi, all]
+      when: compose_file.stat.exists
+      changed_when: true
+
+    - name: Stop recording network counters
+      ansible.builtin.cron:
+        name: "E,Losung network counters"
+        user: root
+        state: absent
+
+    - name: Remove the settings, the logs and the tunnel service
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - "{{ app_root }}"
+        - /etc/logrotate.d/elosung
+        - /etc/systemd/system/cloudflared-elosung.service
+        - /etc/cloudflared/elosung.yml
+        - "{{ tunnel_credentials_file }}"
+
+    - name: Reload systemd
+      ansible.builtin.systemd:
+        daemon_reload: true

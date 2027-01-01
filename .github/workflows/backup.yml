@@ -1,7 +1,7 @@
 name: Database backup
 
-# Daily dump of the Supabase database to a private Supabase Storage bucket (Render deployment).
-# Secrets and setup: docs/deploy-render.md.
+# Daily dump of the Supabase database to a private Supabase Storage bucket (Ansible deployment).
+# Secrets and setup: docs/backup-restore.md.
 on:
   schedule:
     - cron: "30 1 * * *"

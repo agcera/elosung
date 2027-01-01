@@ -1,0 +1,60 @@
+# Cloudflare terminates HTTPS and its tunnel forwards plain HTTP to this port on the server itself.
+{
+	auto_https off
+	admin off
+	servers {
+		trusted_proxies static private_ranges
+		client_ip_headers CF-Connecting-IP
+	}
+}
+
+:8080 {
+	encode zstd gzip
+
+	# Activation and reset links carry a one-time token in the address.
+	log {
+		output file /var/log/caddy/access.log {
+			roll_size 50MiB
+			roll_keep 20
+			roll_keep_for 2160h
+		}
+		format filter {
+			request>uri query {
+				delete token
+			}
+			request>headers>Referer delete
+		}
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+		Cross-Origin-Opener-Policy "same-origin"
+		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+		-Server
+	}
+
+	# Cloudflare reports how the visitor connected; the tunnel itself always speaks HTTP.
+	@insecure header X-Forwarded-Proto http
+	redir @insecure https://{host}{uri} 308
+
+	handle /api/* {
+		# Largest upload is a 10 MB attachment; the API checks each route's own limit.
+		request_body {
+			max_size 11MB
+		}
+		reverse_proxy api:8080 {
+			# Cloudflare keeps a client-supplied X-Forwarded-For; the API must only see the real visitor.
+			header_up X-Forwarded-For {client_ip}
+		}
+	}
+
+	handle {
+		root * /srv
+		try_files {path} /index.html
+		file_server
+	}
+}

@@ -1,0 +1,21 @@
+[Unit]
+Description=Cloudflare Tunnel for E,Losung
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+Restart=always
+RestartSec=5
+DynamicUser=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateDevices=yes
+CapabilityBoundingSet=
+MemoryMax=128M
+LoadCredential=config.yml:{{ tunnel_config_file }}
+LoadCredential=tunnel.json:{{ tunnel_credentials_file }}
+ExecStart=/usr/bin/cloudflared tunnel --no-autoupdate --config ${CREDENTIALS_DIRECTORY}/config.yml run --credentials-file ${CREDENTIALS_DIRECTORY}/tunnel.json {{ tunnel_id }}
+
+[Install]
+WantedBy=multi-user.target

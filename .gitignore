@@ -1,6 +1,8 @@
 .env
 *.env
 !.env.example
+deploy/ansible/group_vars/all.yml
+deploy/ansible/inventory/production.yml
 backend/target/
 app/node_modules/
 app/dist/

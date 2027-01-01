@@ -10,7 +10,7 @@ export const env = {
   apiUrl: `${process.env.E2E_API_URL}/api/v1`,
 };
 
-/** Applies the connect-src rule of deploy/render/Caddyfile, which the dev server does not send. */
+/** Applies the connect-src rule of deploy/ansible/templates/Caddyfile.j2, which the dev server does not send. */
 export async function enforceConnectPolicy(page: Page) {
   await page.addInitScript((policy) => {
     const add = () => {

@@ -1,0 +1,387 @@
+---
+# Builds the images on this machine, sends them to the server and puts them behind a Cloudflare tunnel.
+# The server is shared: everything here uses its own names, port and files. See docs/deploy.md.
+- name: Deploy E,Losung
+  hosts: all
+  become: true
+
+  vars:
+    compose_file: "{{ app_root }}/docker-compose.yml"
+    source_checkout: "{{ playbook_dir }}/../.."
+    public_url: "https://{{ app_domain }}"
+    ssh_target: "{{ ansible_user | default('root') }}@{{ ansible_host | default(inventory_hostname) }}"
+    tunnel_name: "elosung-{{ ansible_facts['hostname'] }}"
+    tunnel_config_file: /etc/cloudflared/elosung.yml
+    tunnel_credentials_file: /etc/cloudflared/elosung.json
+    cloudflare_api: https://api.cloudflare.com/client/v4
+
+  tasks:
+    - name: Check that every setting is filled in
+      ansible.builtin.assert:
+        that:
+          - lookup('vars', item, default='') | string | length > 0
+          - "'change-me' not in lookup('vars', item, default='') | string"
+        fail_msg: "Set {{ item }} in deploy/ansible/group_vars/all.yml (see all.example.yml)."
+        quiet: true
+      loop: "{{ required_settings }}"
+      vars:
+        required_settings:
+          - app_root
+          - app_domain
+          - app_port
+          - database_url
+          - migration_database_url
+          - storage_endpoint
+          - storage_bucket
+          - storage_access_key_id
+          - storage_secret_access_key
+          - storage_region
+          - email_from
+          - mailjet_api_key
+          - mailjet_secret_key
+          - cloudflare_api_token
+          - cloudflare_zone_name
+
+    - name: Read the installed packages
+      ansible.builtin.package_facts:
+
+    - name: Install Docker when the server has none
+      when: "'docker-ce' not in ansible_facts.packages"
+      block:
+        - name: Install packages needed for the Docker repository
+          ansible.builtin.apt:
+            name: [ca-certificates, python3-debian]
+            update_cache: true
+
+        - name: Add the Docker repository
+          ansible.builtin.deb822_repository:
+            name: docker
+            types: deb
+            uris: "https://download.docker.com/linux/{{ ansible_facts['distribution'] | lower }}"
+            suites: "{{ ansible_facts['distribution_release'] }}"
+            components: stable
+            signed_by: "https://download.docker.com/linux/{{ ansible_facts['distribution'] | lower }}/gpg"
+
+        - name: Install Docker
+          ansible.builtin.apt:
+            name: [docker-ce, docker-ce-cli, containerd.io, docker-compose-plugin]
+            update_cache: true
+
+    - name: Install cloudflared when the server has none
+      ansible.builtin.apt:
+        deb: "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64.deb"
+      when: "'cloudflared' not in ansible_facts.packages"
+
+    - name: Name the release after the current commit
+      ansible.builtin.command:
+        argv: [git, -C, "{{ source_checkout }}", describe, --always, --dirty]
+      delegate_to: localhost
+      become: false
+      register: release
+      changed_when: false
+      check_mode: false
+
+    - name: Build the images on this machine
+      ansible.builtin.command:
+        argv:
+          - docker
+          - build
+          - --platform=linux/amd64
+          - "--build-arg=EXPO_PUBLIC_API_URL={{ public_url }}"
+          - "--file={{ source_checkout }}/{{ item.dockerfile }}"
+          - "--tag={{ item.image }}:{{ release.stdout }}"
+          - "{{ source_checkout }}"
+      loop:
+        - { image: elosung-api, dockerfile: backend/Dockerfile }
+        - { image: elosung-web, dockerfile: deploy/web/Dockerfile }
+      delegate_to: localhost
+      become: false
+      changed_when: true
+
+    - name: Send the images to the server
+      ansible.builtin.shell:
+        cmd: >-
+          set -o pipefail;
+          docker save elosung-api:{{ release.stdout | quote }} elosung-web:{{ release.stdout | quote }}
+          | gzip | ssh -o BatchMode=yes {{ ssh_target | quote }} 'gunzip | docker load'
+        executable: /bin/bash
+      delegate_to: localhost
+      become: false
+      changed_when: true
+
+    - name: Create the app directory
+      ansible.builtin.file:
+        path: "{{ app_root }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0750"
+
+    # 10002 is the Caddy user in the web image (deploy/web/Dockerfile).
+    - name: Create the log directories
+      ansible.builtin.file:
+        path: "{{ app_root }}/{{ item.path }}"
+        state: directory
+        owner: "{{ item.owner }}"
+        group: "{{ item.owner }}"
+        mode: "0750"
+      loop:
+        - { path: logs, owner: "root" }
+        - { path: logs/caddy, owner: "10002" }
+
+    - name: Write the API settings
+      ansible.builtin.template:
+        src: api.env.j2
+        dest: "{{ app_root }}/api.env"
+        owner: root
+        group: root
+        mode: "0600"
+      no_log: true
+
+    # Readable by the unprivileged Caddy user in the container; it holds no secrets.
+    - name: Write the Caddyfile
+      ansible.builtin.template:
+        src: Caddyfile.j2
+        dest: "{{ app_root }}/Caddyfile"
+        mode: "0644"
+      register: caddyfile
+
+    - name: Write the Compose file
+      ansible.builtin.template:
+        src: docker-compose.yml.j2
+        dest: "{{ compose_file }}"
+        mode: "0644"
+
+    - name: Start the app and wait until it is healthy
+      ansible.builtin.command:
+        argv: [docker, compose, -f, "{{ compose_file }}", up, -d, --wait, --wait-timeout, "180"]
+      register: compose_up
+      changed_when: "'Started' in compose_up.stderr or 'Recreated' in compose_up.stderr"
+
+    # The file is a bind mount, so Compose does not notice that its content changed.
+    - name: Restart Caddy when its configuration changed
+      ansible.builtin.command:
+        argv: [docker, compose, -f, "{{ compose_file }}", restart, web]
+      when: caddyfile is changed
+      changed_when: true
+
+    - name: Install what the server logs need
+      ansible.builtin.apt:
+        name: [cron, logrotate, sysstat]
+        state: present
+
+    - name: Install the network counter script
+      ansible.builtin.copy:
+        src: netstats.py
+        dest: "{{ app_root }}/netstats.py"
+        owner: root
+        group: root
+        mode: "0750"
+
+    - name: Record the network bytes of each container every five minutes
+      ansible.builtin.cron:
+        name: "E,Losung network counters"
+        user: root
+        minute: "*/5"
+        job: "{{ app_root }}/netstats.py"
+
+    - name: Keep the network counters for 90 days
+      ansible.builtin.copy:
+        dest: /etc/logrotate.d/elosung
+        content: |
+          {{ app_root }}/logs/netstats.jsonl {
+              daily
+              rotate 90
+              dateext
+              compress
+              missingok
+              notifempty
+          }
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Turn on the CPU and memory history of the server
+      ansible.builtin.lineinfile:
+        path: /etc/default/sysstat
+        regexp: '^ENABLED='
+        line: 'ENABLED="true"'
+
+    - name: Run sysstat
+      ansible.builtin.systemd:
+        name: sysstat
+        enabled: true
+        state: started
+
+    - name: Point the domain at the app through a Cloudflare tunnel
+      module_defaults:
+        ansible.builtin.uri:
+          headers:
+            Authorization: "Bearer {{ cloudflare_api_token }}"
+          body_format: json
+      block:
+        - name: Look up the Cloudflare zone
+          ansible.builtin.uri:
+            url: "{{ cloudflare_api }}/zones?name={{ cloudflare_zone_name | urlencode }}&status=active"
+            status_code: [200, 400, 401, 403]
+          delegate_to: localhost
+          become: false
+          register: zone
+          no_log: true
+
+        - name: Check the Cloudflare zone
+          ansible.builtin.assert:
+            that: zone.json.result | default([], true) | length == 1
+            fail_msg: >-
+              Cloudflare returned no active zone {{ cloudflare_zone_name }} for this token.
+              Check the zone name and that the token has Zone:Read, DNS:Edit and Cloudflare Tunnel:Edit.
+            quiet: true
+
+        - name: Look up the DNS records of the domain
+          ansible.builtin.uri:
+            url: "{{ cloudflare_api }}/zones/{{ zone.json.result[0].id }}/dns_records?name={{ app_domain | urlencode }}"
+          delegate_to: localhost
+          become: false
+          register: dns
+          no_log: true
+
+        - name: Refuse to replace a DNS record that serves something else
+          ansible.builtin.assert:
+            that: >-
+              dns.json.result | selectattr('type', 'in', ['A', 'AAAA', 'CNAME'])
+              | rejectattr('content', 'search', '\.cfargotunnel\.com$') | length == 0
+            fail_msg: "{{ app_domain }} already has a DNS record that is not a tunnel. Remove it in Cloudflare first if it is unused."
+            quiet: true
+
+        - name: Create the cloudflared configuration directory
+          ansible.builtin.file:
+            path: /etc/cloudflared
+            state: directory
+            owner: root
+            group: root
+            mode: "0750"
+
+        - name: Check for tunnel credentials on the server
+          ansible.builtin.stat:
+            path: "{{ tunnel_credentials_file }}"
+          register: credentials_file
+
+        - name: Create the tunnel
+          when: not credentials_file.stat.exists
+          block:
+            - name: Generate the tunnel secret
+              ansible.builtin.command:
+                argv: [openssl, rand, -base64, "32"]
+              register: tunnel_secret
+              changed_when: false
+              no_log: true
+
+            - name: Create the tunnel in Cloudflare
+              ansible.builtin.uri:
+                url: "{{ cloudflare_api }}/accounts/{{ zone.json.result[0].account.id }}/cfd_tunnel"
+                method: POST
+                body:
+                  name: "{{ tunnel_name }}"
+                  tunnel_secret: "{{ tunnel_secret.stdout }}"
+                  config_src: local
+                status_code: [200, 400, 401, 403, 409]
+              delegate_to: localhost
+              become: false
+              register: tunnel
+              changed_when: tunnel.status == 200
+              no_log: true
+
+            - name: Check that the tunnel was created
+              ansible.builtin.assert:
+                that: tunnel.status == 200
+                fail_msg: >-
+                  Cloudflare did not create the tunnel (HTTP {{ tunnel.status }}). 409: a tunnel named
+                  {{ tunnel_name }} exists but its credentials are not on this server; delete it in Cloudflare.
+                  401 or 403: the token lacks Cloudflare Tunnel:Edit.
+                quiet: true
+
+            - name: Store the tunnel credentials
+              ansible.builtin.copy:
+                dest: "{{ tunnel_credentials_file }}"
+                content: "{{ credentials | to_json }}"
+                owner: root
+                group: root
+                mode: "0600"
+              vars:
+                credentials:
+                  AccountTag: "{{ zone.json.result[0].account.id }}"
+                  TunnelID: "{{ tunnel.json.result.id }}"
+                  TunnelSecret: "{{ tunnel_secret.stdout }}"
+              no_log: true
+
+        - name: Read the tunnel credentials
+          ansible.builtin.slurp:
+            path: "{{ tunnel_credentials_file }}"
+          register: credentials_content
+          no_log: true
+
+        - name: Keep the tunnel id
+          ansible.builtin.set_fact:
+            tunnel_id: "{{ (credentials_content.content | b64decode | from_json).TunnelID }}"
+
+        - name: Write the tunnel configuration
+          ansible.builtin.template:
+            src: cloudflared.yml.j2
+            dest: "{{ tunnel_config_file }}"
+            owner: root
+            group: root
+            mode: "0640"
+          register: tunnel_config
+
+        - name: Write the tunnel service
+          ansible.builtin.template:
+            src: cloudflared.service.j2
+            dest: /etc/systemd/system/cloudflared-elosung.service
+            mode: "0644"
+          register: tunnel_service
+
+        - name: Run the tunnel
+          ansible.builtin.systemd:
+            name: cloudflared-elosung
+            daemon_reload: true
+            enabled: true
+            state: "{{ 'restarted' if tunnel_config is changed or tunnel_service is changed else 'started' }}"
+
+        - name: Create the DNS record
+          ansible.builtin.uri:
+            url: "{{ cloudflare_api }}/zones/{{ zone.json.result[0].id }}/dns_records"
+            method: POST
+            body: "{{ dns_record }}"
+          delegate_to: localhost
+          become: false
+          when: dns.json.result | selectattr('type', 'equalto', 'CNAME') | length == 0
+          changed_when: true
+          no_log: true
+
+        - name: Point the existing tunnel record at this server
+          ansible.builtin.uri:
+            url: "{{ cloudflare_api }}/zones/{{ zone.json.result[0].id }}/dns_records/{{ (dns.json.result | selectattr('type', 'equalto', 'CNAME') | first).id }}"
+            method: PUT
+            body: "{{ dns_record }}"
+          delegate_to: localhost
+          become: false
+          when:
+            - dns.json.result | selectattr('type', 'equalto', 'CNAME') | length > 0
+            - (dns.json.result | selectattr('type', 'equalto', 'CNAME') | first).content != tunnel_id ~ '.cfargotunnel.com'
+          changed_when: true
+          no_log: true
+      vars:
+        dns_record:
+          type: CNAME
+          name: "{{ app_domain }}"
+          content: "{{ tunnel_id }}.cfargotunnel.com"
+          ttl: 1
+          proxied: true
+
+    - name: Check the public address
+      ansible.builtin.uri:
+        url: "{{ public_url }}/api/v1/health"
+      register: health
+      until: health.status == 200
+      retries: 20
+      delay: 6

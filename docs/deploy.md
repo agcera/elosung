@@ -1,17 +1,83 @@
 # Deployment
 
-For Render and Supabase on free plans instead of your own server, see `docs/deploy-render.md`.
+Two ways to run it: with Ansible on a server you already have (first section), or as a whole stack on its own server (second section).
 
-The production stack runs on one Linux server with Docker: Caddy (HTTPS, web app, proxy to the API), the API, PostgreSQL and the backup job. Files: `deploy/docker-compose.prod.yml`, `deploy/Caddyfile`, `deploy/web/Dockerfile`, `backend/Dockerfile`, `deploy/backup/`.
+## With Ansible, behind Cloudflare
 
-## What the owner provides
+`deploy/ansible/site.yml` runs the web app (Caddy) and the API in Docker containers on a Linux server, and reaches them through a Cloudflare tunnel, so no port is opened. The database stays on Supabase and files in the S3 storage set in the settings. The server can be shared: this stack has its own folder (`/opt/elosung`), Compose project (`elosung`), port (`127.0.0.1:8090`), tunnel (`/etc/cloudflared/elosung.yml`) and service (`cloudflared-elosung`).
+
+You need Ansible and Docker on your machine, SSH access as root with a key, and a domain whose DNS is on Cloudflare.
+
+### Supabase project
+
+1. Create a project and keep the database password.
+2. **Turn off the Data API** (Project Settings → Data API). The app talks to the database only through its own API; Supabase's auto-generated REST API would otherwise answer anyone with the public project key.
+3. Connection details: open **Connect** and copy the **Session pooler** connection (port 5432). Do not use the transaction pooler (port 6543): the API uses prepared statements.
+4. Create the database roles, once, before the first deploy, from a machine with `psql` (PostgreSQL 15 or newer):
+
+   ```bash
+   PGHOST=<pooler host> PGPORT=5432 PGSSLMODE=require \
+   POSTGRES_USER=postgres.<project-ref> POSTGRES_DB=postgres SCHEMA_OWNER=postgres \
+   ELOSUNG_APP_PASSWORD=<long random value> ELOSUNG_READONLY_PASSWORD=<long random value> \
+   PGPASSWORD=<database password> bash deploy/db/init-roles.sh
+   ```
+
+   It creates `elosung_app` and `elosung_readonly`, and removes the grants Supabase gives its Data API roles (`anon`, `authenticated`) on the `public` schema. `database_url` uses `elosung_app.<project-ref>`, `migration_database_url` uses `postgres.<project-ref>`.
+5. Storage: create a **private** bucket for files and another for backups. Under Storage → Settings → S3, copy the endpoint and the region, and create an access key pair. These keys reach all buckets of the project; keep them server-side only.
+
+The free plan pauses a project after a week without activity (open it in the dashboard to resume it) and holds 500 MB of database and 1 GB of files. Daily backups: `docs/backup-restore.md`.
+
+### Deploy
+
+1. Copy `deploy/ansible/inventory/production.example.yml` to `production.yml` and `deploy/ansible/group_vars/all.example.yml` to `all.yml`, fill them in and run `chmod 600 deploy/ansible/group_vars/all.yml`. Both are ignored by git.
+2. Create the Cloudflare API token (My Profile → API Tokens → Custom token) with Zone → Zone → Read, Zone → DNS → Edit and Account → Cloudflare Tunnel → Edit, limited to this zone and account.
+3. Deploy; run the same command for every update:
+
+   ```bash
+   ansible-playbook -i deploy/ansible/inventory/production.yml deploy/ansible/site.yml
+   ```
+
+The images are built on your machine and sent over SSH, because compiling the API would take the memory of a small server. The API applies new migrations when it starts. An older version of the API refuses to start on a database with newer migrations, so stop any other copy that uses the same database.
+
+A machine that looked the domain up before the first deploy can remember for a while that it had no address. The site then works elsewhere but not there; on a Mac, `sudo dscacheutil -flushcache; sudo killall -HUP mDNSResponder` clears it.
+
+Create the company data and the first administrator once: edit `backend/seeds/company.json` before deploying, then run this on the server. It prints a one-time activation link (valid 48 hours):
+
+```bash
+cd /opt/elosung && docker compose run --rm -e SEED_ADMIN_EMAIL=admin@example.com -e SEED_ADMIN_NAME="Full Name" api seed prod
+```
+
+`deploy/ansible/teardown.yml`, run the same way, removes the containers, logs, tunnel and DNS record. The database and stored files are not touched.
+
+### Security
+
+- Containers run as unprivileged users with a read-only filesystem, no Linux capabilities, `no-new-privileges`, and memory and process limits. Only the API container gets the secrets (`/opt/elosung/api.env`, readable by root only).
+- Visitors on `http://` are redirected to `https://`.
+- Caddy listens on the server's own loopback address. Visitors only reach it through Cloudflare, which gives the real visitor address in `CF-Connecting-IP`.
+
+### Logs and telemetry
+
+| What | Where | Kept |
+|---|---|---|
+| Who is online, users per 30 seconds, minute, hour, day, week and month, and what each user did (screens, actions, refusals, app errors) | In the app: Settings → Activity, admins only | Entries 90 days, visits 13 months |
+| Who changed which record | In the app: Settings → Audit log | For good |
+| Every web request, signed in or not: `/opt/elosung/logs/caddy/access.log`, one JSON line each. `request.client_ip` is the visitor; sign-in headers, cookies and link tokens are left out | Server | A file is closed at 50 MB and deleted 90 days later, at most 20 files |
+| API requests with route, status, time taken and user, and API errors: `docker logs elosung-api-1` | Server | Until the next deploy, at most 100 MB |
+| Network bytes per container: `/opt/elosung/logs/netstats.jsonl`, every 5 minutes. Counters add up from the container's start | Server | 90 days |
+| Processor and memory of the whole server: `sar -u`, `sar -r` | Server | As set in `/etc/sysstat/sysstat` |
+
+## Whole stack on its own server
+
+This stack runs on one Linux server with Docker: Caddy (HTTPS, web app, proxy to the API), the API, PostgreSQL and the backup job. Files: `deploy/docker-compose.prod.yml`, `deploy/Caddyfile`, `deploy/web/Dockerfile`, `backend/Dockerfile`, `deploy/backup/`.
+
+### What the owner provides
 
 - A Linux server with Docker Engine and the Compose plugin, ports 80 and 443 open.
 - A domain (for example `app.example.com`) with a DNS A/AAAA record pointing at the server. Caddy obtains and renews the HTTPS certificate itself once DNS resolves.
 - A Mailjet account with a validated sender domain, and its API key and secret key (see `docs/email.md`).
 - A Cloudflare R2 bucket and an API token limited to it, for backups (see `docs/backup-restore.md`).
 
-## First start
+### First start
 
 1. Copy the repository to the server.
 2. Create `deploy/.env` from `.env.example`. Set:
@@ -37,7 +103,7 @@ The production stack runs on one Linux server with Docker: Caddy (HTTPS, web app
 
 5. Check `https://<DOMAIN>/api/v1/health` and sign in on `https://<DOMAIN>`.
 
-## Updates
+### Updates
 
 ```bash
 git pull
@@ -60,4 +126,6 @@ Take a backup first (`docker compose ... exec backup backup.sh once`). Migration
 
 ## Not yet verified
 
-These files were checked with `docker compose config` and shell syntax checks only. No image has been built and nothing has been deployed to a server.
+- `deploy/ansible/teardown.yml` has passed a syntax check only.
+- On the Ansible server, uploading a picture to Supabase storage and sending an email have not been tried yet.
+- The whole stack (`deploy/docker-compose.prod.yml`) was checked with `docker compose config` and shell syntax checks only. Its two images build; it has not been deployed.

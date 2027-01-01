@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Creates the least-privilege database roles: on first container start (Compose), or once by hand
-# against a hosted database (Supabase, see docs/deploy-render.md).
+# against a hosted database (Supabase, see docs/deploy.md).
 # SCHEMA_OWNER (default POSTGRES_USER) owns the schema and runs migrations.
 set -euo pipefail
 

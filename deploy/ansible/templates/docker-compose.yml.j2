@@ -1,0 +1,61 @@
+# Written by deploy/ansible/site.yml. The name keeps this stack apart from the others on the server.
+name: elosung
+
+x-hardening: &hardening
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+  read_only: true
+  tmpfs:
+    - /tmp
+  pids_limit: 256
+  restart: unless-stopped
+  logging:
+    driver: local
+    options:
+      max-size: 20m
+      max-file: "5"
+
+services:
+  web:
+    <<: *hardening
+    image: elosung-web:{{ release.stdout }}
+    pull_policy: never
+    mem_limit: 128m
+    environment:
+      XDG_CONFIG_HOME: /tmp/config
+      XDG_DATA_HOME: /tmp/data
+    # Only the Cloudflare tunnel on this server reaches Caddy.
+    ports:
+      - "127.0.0.1:{{ app_port }}:8080"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./logs/caddy:/var/log/caddy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+      start_interval: 2s
+    depends_on:
+      api:
+        condition: service_healthy
+
+  api:
+    <<: *hardening
+    image: elosung-api:{{ release.stdout }}
+    pull_policy: never
+    mem_limit: 512m
+    # raw: a "$" in a password is kept as it is.
+    env_file:
+      - path: ./api.env
+        format: raw
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/api/v1/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+      start_interval: 2s

@@ -1,0 +1,6 @@
+tunnel: {{ tunnel_id }}
+
+ingress:
+  - hostname: {{ app_domain }}
+    service: http://127.0.0.1:{{ app_port }}
+  - service: http_status:404

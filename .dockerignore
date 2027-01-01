@@ -1,5 +1,6 @@
 **/.env
 **/*.env
+deploy/ansible
 .git
 .agents
 .claude
