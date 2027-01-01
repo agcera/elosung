@@ -90,10 +90,10 @@ export function SectionHead({ eyebrow, title, intro, light, size }: { eyebrow?: 
 }
 
 /** Dark glowing band that opens inner public pages; on wide screens a cluster of floating icon tiles fills the right side. */
-export function PageHero({ eyebrow, title, intro, icons, children }: { eyebrow?: string; title: string; intro?: string; icons?: [IconName, IconName, IconName]; children?: ReactNode }) {
+export function PageHero({ eyebrow, title, intro, icons, fill, children }: { eyebrow?: string; title: string; intro?: string; icons?: [IconName, IconName, IconName]; /** Takes the whole height left on the page. */ fill?: boolean; children?: ReactNode }) {
   const phone = useLayoutKind() === 'phone';
   return (
-    <View style={{ overflow: 'hidden' }}>
+    <View style={[{ overflow: 'hidden' }, fill && { flex: 1, justifyContent: 'center' }]}>
       <GlowBackdrop />
       <View style={{ width: '100%', maxWidth: CONTENT_WIDTH, alignSelf: 'center', paddingHorizontal: phone ? space.lg : space.xl, paddingTop: phone ? 40 : 72, paddingBottom: phone ? 40 : 64, flexDirection: 'row', alignItems: 'center', gap: 48 }}>
         <View style={{ flex: 1, gap: 28 }}>

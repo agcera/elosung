@@ -1,3 +1,4 @@
+import { useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Platform, Pressable, ScrollView, Text, TextInput, View, type PressableStateCallbackType } from 'react-native';
 
@@ -12,8 +13,9 @@ import { Band, ProductGrid, PublicShell, useSite } from '../src/public/PublicShe
 import { Reveal } from '../src/public/motion';
 import { body, PageHero, webTransition } from '../src/public/ui';
 import { color, font } from '../src/theme';
-import { ErrorRetry, Pager, Segmented } from '../src/ui/data';
+import { EmptyState, ErrorRetry, Pager, Segmented } from '../src/ui/data';
 import { Icon } from '../src/ui/icons';
+import { Button } from '../src/ui/kit';
 import { useLayoutKind } from '../src/ui/layout';
 
 type Sort = 'popular' | 'name' | 'newest' | 'price_asc' | 'price_desc';
@@ -29,6 +31,7 @@ export default function Catalogue() {
 
 function CatalogueBody() {
   const { t, lang } = useI18n();
+  const router = useRouter();
   const site = useSite().data;
   const phone = useLayoutKind() === 'phone';
   const [search, setSearch] = useState('');
@@ -126,13 +129,25 @@ function CatalogueBody() {
               <Reveal key={`${q}|${category}|${effectiveSort}|${page}`} distance={16}>
                 <ProductGrid products={list.data.items} showPrices={showPrices} />
               </Reveal>
+            ) : q || category ? (
+              <EmptyState
+                icon="search"
+                {...t.empty.catalogue}
+                action={
+                  <Button
+                    variant="secondary"
+                    label={t.site.showAll}
+                    onPress={() => {
+                      setSearch('');
+                      setQ('');
+                      setCategory('');
+                      setPage(1);
+                    }}
+                  />
+                }
+              />
             ) : (
-              <View style={{ alignItems: 'center', gap: 12, paddingVertical: 56 }}>
-                <View style={{ width: 64, height: 64, borderRadius: 20, backgroundColor: color.brandTint, alignItems: 'center', justifyContent: 'center' }}>
-                  <Icon name="search" size={28} color={color.brand} />
-                </View>
-                <Text style={[body(16, font.semibold), { color: color.muted }]}>{t.site.noResults}</Text>
-              </View>
+              <EmptyState icon="products" {...t.empty.homeProducts} action={<Button label={t.site.requestQuote} onPress={() => router.push('/quote')} />} />
             )}
             <Pager page={page} perPage={list.data.per_page} total={list.data.total} onPage={setPage} />
           </>

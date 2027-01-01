@@ -52,6 +52,8 @@ export default function UsersScreen() {
         items={list.data?.items}
         keyOf={(u) => u.id}
         onPress={(u) => setViewing(u.id)}
+        empty={{ icon: 'users', ...t.empty.users }}
+        filtered={!!(q || role)}
         columns={[
           { key: 'name', label: t.users.fullName, flex: 1.6, cell: (u) => u.full_name },
           { key: 'role', label: t.users.role, cell: (u) => t.roles[u.role] },

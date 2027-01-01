@@ -46,6 +46,8 @@ export default function SuppliersScreen() {
         items={list.data?.items}
         keyOf={(s) => s.id}
         onPress={(s) => setViewing(s.id)}
+        empty={{ icon: 'suppliers', ...t.empty.suppliers }}
+        filtered={!!q}
         columns={[
           { key: 'company', label: t.suppliers.company, flex: 2, cell: (s) => s.company_name },
           { key: 'contact', label: t.suppliers.contact, flex: 1.5, cell: (s) => s.contact_person },

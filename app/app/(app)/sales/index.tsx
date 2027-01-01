@@ -59,7 +59,8 @@ export default function SalesScreen() {
         items={list.data?.items}
         keyOf={(s) => s.id}
         onPress={open}
-        empty={q || status || store ? t.common.noMatch : t.common.empty}
+        empty={{ icon: 'sales', ...t.empty.sales }}
+        filtered={!!(q || status || store)}
         columns={[
           { key: 'number', label: t.sales.number, flex: 1.6, cell: (s) => s.number ?? '—' },
           { key: 'customer', label: t.sales.customer, flex: 1.6, cell: (s) => s.company_name || s.customer_name },

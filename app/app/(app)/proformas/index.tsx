@@ -53,7 +53,8 @@ export default function ProformasScreen() {
         items={list.data?.items}
         keyOf={(p) => p.id}
         onPress={open}
-        empty={q || status ? t.common.noMatch : t.common.empty}
+        empty={{ icon: 'proformas', ...t.empty.proformas }}
+        filtered={!!(q || status)}
         columns={[
           { key: 'number', label: t.nav.proformas, flex: 1.4, cell: (p) => p.number },
           { key: 'customer', label: t.proformas.customer, flex: 2, cell: (p) => p.company_name || p.customer_name },

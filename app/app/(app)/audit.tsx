@@ -62,6 +62,8 @@ export default function AuditScreen() {
           items={list.data?.items}
           keyOf={(e) => e.id}
           onPress={setOpen}
+          empty={{ icon: 'audit', ...t.empty.audit }}
+          filtered={!!(table || action)}
           columns={[
             { key: 'when', label: t.audit.when, flex: 1.2, cell: (e) => dateTime(e.occurred_at) },
             { key: 'table', label: t.audit.table, flex: 1.2, cell: (e) => e.table_name },

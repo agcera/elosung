@@ -55,7 +55,8 @@ export default function CustomersScreen() {
         items={list.data?.items}
         keyOf={(c) => c.id}
         onPress={(c) => setViewing(c.id)}
-        empty={q || letter || withDebt ? t.common.noMatch : t.common.empty}
+        empty={{ icon: 'customers', ...t.empty.customers }}
+        filtered={!!(q || letter) || withDebt}
         columns={[
           { key: 'name', label: t.sales.customer, flex: 2.4, cell: nameOf },
           { key: 'phone', label: t.customers.phone, flex: 1.2, cell: (c) => c.phone },

@@ -87,7 +87,8 @@ function Payments() {
         items={list.data?.items}
         keyOf={(p) => p.id}
         onPress={open}
-        empty={q || store ? t.common.noMatch : t.common.empty}
+        empty={{ icon: 'payments', ...t.empty.payments }}
+        filtered={!!(q || store)}
         columns={[
           { key: 'number', label: t.payments.number, flex: 1.6, cell: (p) => p.number },
           { key: 'customer', label: t.sales.customer, flex: 1.7, cell: (p) => p.customer_name },
@@ -138,7 +139,8 @@ function Debts() {
         items={list.data?.items}
         keyOf={(d) => d.customer_id}
         onPress={open}
-        empty={q ? t.common.noMatch : t.payments.noDebts}
+        empty={{ icon: 'check', ...t.empty.debts }}
+        filtered={!!q}
         columns={[
           { key: 'customer', label: t.sales.customer, flex: 2.2, cell: name },
           { key: 'phone', label: t.customers.phone, flex: 1.2, cell: (d) => d.phone },

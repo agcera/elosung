@@ -44,6 +44,8 @@ export default function QuoteRequestsScreen() {
           items={list.data?.items}
           keyOf={(r) => r.id}
           onPress={setOpen}
+          empty={{ icon: 'mail', ...t.empty.quoteRequests }}
+          filtered={status === 'HANDLED'}
           columns={[
             { key: 'name', label: t.sales.customer, flex: 2, cell: (r) => (r.company ? `${r.name} · ${r.company}` : r.name) },
             { key: 'phone', label: q.phone, flex: 1.2, cell: (r) => r.phone },

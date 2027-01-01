@@ -3,7 +3,7 @@ import { fireEvent, render, screen } from '@testing-library/react-native';
 import type { ReactNode } from 'react';
 
 import { I18nProvider } from '../i18n';
-import { Pager, ReasonDialog, Segmented } from '../ui/data';
+import { ListBody, Pager, ReasonDialog, Segmented } from '../ui/data';
 import { Field } from '../ui/kit';
 import { PasswordFields } from '../ui/PasswordFields';
 
@@ -23,6 +23,18 @@ describe('Pager', () => {
   it('is hidden when everything fits on one page', async () => {
     await wrap(<Pager page={1} perPage={25} total={25} onPage={jest.fn()} />);
     expect(screen.queryByText(/Page 1/)).toBeNull();
+  });
+});
+
+describe('ListBody', () => {
+  const query = { isPending: false, isError: false, error: null, refetch: jest.fn() };
+  const empty = { icon: 'sales' as const, title: 'No sales yet' };
+
+  it('tells an empty list from a search without matches', async () => {
+    await wrap(<ListBody query={query} items={[]} render={() => null} empty={empty} />);
+    expect(await screen.findByText('No sales yet')).toBeTruthy();
+    await wrap(<ListBody query={query} items={[]} render={() => null} empty={empty} filtered />);
+    expect(await screen.findByText('No results')).toBeTruthy();
   });
 });
 

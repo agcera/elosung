@@ -61,7 +61,7 @@ function OnlineNow() {
           items={now.data?.online}
           keyOf={(v) => v.id}
           onPress={setOpen}
-          empty={A.nobody}
+          empty={{ icon: 'users', title: A.nobody }}
           columns={[
             { key: 'user', label: A.user, flex: 1.6, cell: (v) => v.full_name },
             { key: 'role', label: t.users.role, cell: (v) => t.roles[v.role] },
@@ -220,6 +220,8 @@ function ActivityLog() {
         items={list.data?.items}
         keyOf={(e) => e.id}
         onPress={setOpen}
+        empty={{ icon: 'clock', ...t.empty.activity }}
+        filtered={!!(q || kind)}
         columns={[
           { key: 'when', label: A.when, flex: 1.2, cell: (e) => whenText(e.occurred_at) },
           { key: 'user', label: A.user, flex: 1.4, cell: (e) => e.full_name },

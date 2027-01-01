@@ -66,7 +66,8 @@ export default function ProductsScreen() {
         items={list.data?.items}
         keyOf={(p) => p.id}
         onPress={(p) => setViewing(p.id)}
-        empty={q || category || low ? t.common.noMatch : t.common.empty}
+        empty={{ icon: 'products', ...t.empty.products }}
+        filtered={!!(q || category) || low}
         columns={[
           { key: 'name', label: t.products.name, flex: 2.4, cell: (p) => localName(lang, p) },
           { key: 'category', label: t.products.category, flex: 1.4, cell: categoryName },

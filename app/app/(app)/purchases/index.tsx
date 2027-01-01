@@ -34,6 +34,8 @@ export default function PurchasesScreen() {
         items={list.data?.items}
         keyOf={(p) => p.id}
         onPress={open}
+        empty={{ icon: 'purchases', ...t.empty.purchases }}
+        filtered={!!q}
         columns={[
           { key: 'number', label: t.purchases.number, flex: 1.4, cell: (p) => p.number ?? '—' },
           { key: 'supplier', label: t.purchases.supplier, flex: 2, cell: (p) => p.supplier_name },

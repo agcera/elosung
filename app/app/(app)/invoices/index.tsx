@@ -6,7 +6,7 @@ import type { Statement } from '../../../src/api/types';
 import { date, moneyShort } from '../../../src/format';
 import { fill, useI18n } from '../../../src/i18n';
 import { color } from '../../../src/theme';
-import { Badge, ErrorRetry, KV, Row, Section, statusTone } from '../../../src/ui/data';
+import { Badge, EmptyState, ErrorRetry, KV, Row, Section, statusTone } from '../../../src/ui/data';
 import { today } from '../../../src/ui/form';
 import { Banner, Screen } from '../../../src/ui/kit';
 
@@ -45,7 +45,7 @@ export default function InvoicesScreen() {
                 />
               ))
             ) : (
-              <Banner tone="info">{t.common.empty}</Banner>
+              <EmptyState icon="sales" {...t.empty.invoices} />
             )}
           </Section>
         </>

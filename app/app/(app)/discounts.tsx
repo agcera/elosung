@@ -38,7 +38,8 @@ export default function DiscountsScreen() {
         <ListBody
           query={list}
           items={list.data?.items}
-          empty={status === 'PENDING' ? t.discounts.none : t.common.empty}
+          empty={{ icon: 'discounts', ...t.empty.discounts }}
+          filtered={status === 'APPROVED' || status === 'REJECTED'}
           render={(d) => <DiscountRow key={d.id} discount={d} />}
         />
         {list.data ? <Pager page={page} perPage={list.data.per_page} total={list.data.total} onPage={setPage} /> : null}

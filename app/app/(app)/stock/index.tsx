@@ -92,6 +92,8 @@ export default function StockScreen() {
           query={products}
           items={products.data?.items}
           keyOf={(r) => `${r.store_id}-${r.product_id}`}
+          empty={{ icon: 'stock', ...t.empty.stock }}
+          filtered={!!(q || store)}
           columns={[
             { key: 'product', label: t.reports.groups.product, flex: 2, cell: (r) => localName(lang, r) },
             { key: 'store', label: t.common.store, flex: 1.5, cell: (r) => <CellText>{storeName(r)}</CellText> },
@@ -114,6 +116,8 @@ export default function StockScreen() {
           query={batches}
           items={batches.data?.items}
           keyOf={(b) => `${b.store_id}-${b.batch_id}`}
+          empty={{ icon: 'stock', ...t.empty.stock }}
+          filtered={!!(q || store)}
           columns={[
             { key: 'purchase', label: t.stock.purchase, flex: 1.4, cell: (b) => b.purchase_number },
             { key: 'product', label: t.reports.groups.product, flex: 1.8, cell: (b) => localName(lang, b) },
@@ -144,6 +148,8 @@ export default function StockScreen() {
           query={movements}
           items={movements.data?.items}
           keyOf={(m) => m.id}
+          empty={{ icon: 'transfers', ...t.empty.movements }}
+          filtered={!!store}
           columns={[
             { key: 'when', label: t.common.date, flex: 1.2, cell: (m) => dateTime(m.created_at) },
             { key: 'type', label: t.stock.movement, flex: 1.2, cell: movement },

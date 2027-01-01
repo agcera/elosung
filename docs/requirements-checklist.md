@@ -118,5 +118,5 @@ Test files are under `backend/api/tests/`; "db" = `db_rules.rs`, "auth" = `auth_
 | Deployment, backup/restore, SMTP docs | Done | `docs/deploy.md`, `docs/backup-restore.md`, `docs/email.md` |
 | Web build, Android debug APK, iOS simulator build | Done | Plan, phase 7d |
 | Test coverage | Done | Measured 2026-12-13: backend 86% of lines (`cargo llvm-cov`); app jest 24% of lines (most screens are covered by e2e, which is not measured). Reports uploaded by CI |
-| Frontend unit, component and e2e tests | Done | jest: 9 files, 50 tests, including the sale, payment, proforma, purchase and product forms; Playwright `app/e2e/` (19 tests, 29 runs: 4 signed-out, 10 admin at desktop and phone sizes, 5 role-by-role business flows); e2e runs in CI |
+| Frontend unit, component and e2e tests | Done | jest: 9 files, 51 tests, including the sale, payment, proforma, purchase and product forms; Playwright `app/e2e/` (21 tests, 31 runs: 6 signed-out, 10 admin at desktop and phone sizes, 5 role-by-role business flows); e2e runs in CI |
 | Release signing, store distribution, hosting | Owner | Apple / Google accounts, signing keys, server, domain |

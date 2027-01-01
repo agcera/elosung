@@ -33,6 +33,7 @@ function Stores() {
       <ListBody
         query={stores}
         items={stores.data}
+        empty={{ icon: 'store', title: t.common.empty }}
         render={(s) => (
           <Row
             key={s.id}
@@ -107,6 +108,7 @@ function Categories({ kind }: { kind: 'product' | 'expense' }) {
       <ListBody
         query={list}
         items={list.data}
+        empty={{ icon: 'setup', title: t.common.empty }}
         render={(c) => (
           <Row
             key={c.id}

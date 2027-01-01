@@ -57,6 +57,8 @@ export default function ExpensesScreen() {
         items={list.data?.items}
         keyOf={(e) => e.id}
         onPress={(e) => setViewing(e.id)}
+        empty={{ icon: 'expenses', ...t.empty.expenses }}
+        filtered={!!(store || category)}
         columns={[
           { key: 'number', label: t.nav.expenses, flex: 1.5, cell: (e) => e.number },
           { key: 'category', label: t.expenses.category, cell: categoryOf },

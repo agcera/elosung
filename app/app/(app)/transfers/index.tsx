@@ -43,6 +43,8 @@ export default function TransfersScreen() {
         items={list.data?.items}
         keyOf={(x) => x.id}
         onPress={open}
+        empty={{ icon: 'transfers', ...t.empty.transfers }}
+        filtered={stores.length > 0}
         columns={[
           { key: 'number', label: t.transfers.number, flex: 1.4, cell: (x) => x.number },
           { key: 'from', label: t.transfers.from, flex: 1.5, cell: (x) => <CellText>{from(x)}</CellText> },

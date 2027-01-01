@@ -6,7 +6,7 @@ import { errorText } from '../errors';
 import { fill, useI18n } from '../i18n';
 import { useReducedMotion } from '../public/motion';
 import { color, control, elevation, font, radius, space, touch, type } from '../theme';
-import { Icon } from './icons';
+import { Icon, type IconName } from './icons';
 import { Banner, Button, Card, Field } from './kit';
 import { useLayoutKind } from './layout';
 
@@ -112,22 +112,47 @@ export function Row({
   );
 }
 
+type EmptyContent = { icon: IconName; title: string; text?: string };
+
+/** Card shown in place of a list that has nothing in it: what is missing, and what fills it. */
+export function EmptyState({ icon, title, text, action }: EmptyContent & { action?: ReactNode }) {
+  return (
+    <View style={[styles.list, styles.empty]}>
+      <View style={styles.emptyArt} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+        <View style={[styles.emptyTile, { backgroundColor: color.accentSoft, transform: [{ translateX: -22 }, { rotate: '-12deg' }] }]} />
+        <View style={[styles.emptyTile, { backgroundColor: color.canvas, borderWidth: 1, borderColor: color.border, transform: [{ translateX: 22 }, { rotate: '12deg' }] }]} />
+        <View style={[styles.emptyTile, { backgroundColor: color.brandTint, borderWidth: 3, borderColor: color.surface }]}>
+          <Icon name={icon} size={28} color={color.brand} />
+        </View>
+      </View>
+      <View style={{ gap: space.xs, maxWidth: 420 }}>
+        <Text style={[type.heading, { color: color.ink, textAlign: 'center' }]}>{title}</Text>
+        {text ? <Text style={[type.body, { color: color.muted, textAlign: 'center' }]}>{text}</Text> : null}
+      </View>
+      {action}
+    </View>
+  );
+}
+
 /** Card-wrapped list body with loading, error and empty states. */
 export function ListBody<T>({
   query,
   items,
   render,
   empty,
+  filtered,
 }: {
   query: { isPending: boolean; isError: boolean; error: unknown; refetch: () => unknown };
   items: T[] | undefined;
   render: (item: T) => ReactNode;
-  empty?: string;
+  empty: EmptyContent;
+  /** A search or filter is set, so an empty list means "no match" rather than "nothing yet". */
+  filtered?: boolean;
 }) {
   const { t } = useI18n();
   if (query.isPending && !items) return <SkeletonList />;
   if (query.isError && !items) return <ErrorRetry error={query.error} onRetry={() => query.refetch()} />;
-  if (!items?.length) return <Text style={[type.body, { color: color.muted }]}>{empty ?? t.common.empty}</Text>;
+  if (!items?.length) return filtered ? <EmptyState icon="search" {...t.empty.noMatch} /> : <EmptyState {...empty} />;
   return <View style={styles.list}>{items.map(render)}</View>;
 }
 
@@ -175,6 +200,7 @@ export function TableList<T>({
   keyOf,
   onPress,
   empty,
+  filtered,
 }: {
   query: { isPending: boolean; isError: boolean; error: unknown; refetch: () => unknown };
   items: T[] | undefined;
@@ -182,10 +208,11 @@ export function TableList<T>({
   row: (item: T) => ReactNode;
   keyOf: (item: T) => string | number;
   onPress?: (item: T) => void;
-  empty?: string;
+  empty: EmptyContent;
+  filtered?: boolean;
 }) {
   const phone = useLayoutKind() === 'phone';
-  if (phone || !items?.length) return <ListBody query={query} items={items} render={row} empty={empty} />;
+  if (phone || !items?.length) return <ListBody query={query} items={items} render={row} empty={empty} filtered={filtered} />;
   const cells = (item: T) =>
     columns.map((c, i) => {
       const content = c.cell(item);
@@ -564,6 +591,9 @@ const styles = StyleSheet.create({
     backgroundColor: color.surface,
   },
   list: { borderRadius: radius.md, borderWidth: 1, borderColor: color.border, overflow: 'hidden', backgroundColor: color.surface, ...elevation },
+  empty: { alignItems: 'center', gap: space.lg, paddingVertical: 48, paddingHorizontal: space.xl },
+  emptyArt: { width: 130, height: 84, alignItems: 'center', justifyContent: 'center' },
+  emptyTile: { position: 'absolute', width: 68, height: 68, borderRadius: radius.lg, alignItems: 'center', justifyContent: 'center' },
   lineBox: { gap: space.sm, padding: space.md, borderWidth: 1, borderColor: color.border, borderRadius: radius.md },
   tableRow: {
     flexDirection: 'row',

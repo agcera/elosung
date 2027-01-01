@@ -9,7 +9,7 @@ import { useUser } from '../../src/auth/AuthProvider';
 import { moneyShort, qtyShort } from '../../src/format';
 import { useI18n } from '../../src/i18n';
 import { color, font, radius, space, type } from '../../src/theme';
-import { ActionError, ErrorRetry, Section, Segmented, Toolbar } from '../../src/ui/data';
+import { ActionError, EmptyState, ErrorRetry, Section, Segmented, Toolbar } from '../../src/ui/data';
 import { DateField, isDate, monthStart, rangeOk, SelectField, StoreSelect, today, useStores } from '../../src/ui/form';
 import { Button, FieldRow, Screen } from '../../src/ui/kit';
 import { useLayoutKind } from '../../src/ui/layout';
@@ -128,7 +128,7 @@ function ReportTable({ data }: { data: ReportData }) {
   const { t, lang } = useI18n();
   const mainStore = useStores().data?.find((s) => s.store_type === 'MAIN')?.name;
   const [room, setRoom] = useState(0);
-  if (!data.rows.length) return <Text style={[type.body, { color: color.muted }]}>{t.reports.noRows}</Text>;
+  if (!data.rows.length) return <EmptyState icon="reports" {...t.empty.report} />;
   const right = (c: ReportColumn) => c.kind !== 'text';
   const least = (c: ReportColumn) => (c.kind === 'text' ? 150 : 92);
   const total = data.columns.reduce((sum, c) => sum + least(c), 0);

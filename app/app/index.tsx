@@ -12,8 +12,9 @@ import { Float, Marquee, Reveal } from '../src/public/motion';
 import { Band, CONTENT_WIDTH, ProductGrid, PublicShell, useSite } from '../src/public/PublicShell';
 import { color, font, space } from '../src/theme';
 import { body, Chip, ContactRow, contactRows, display, HoverCard, PillButton, SectionHead, TextLink } from '../src/public/ui';
-import { ErrorRetry } from '../src/ui/data';
+import { EmptyState, ErrorRetry } from '../src/ui/data';
 import { Icon, type IconName } from '../src/ui/icons';
+import { Button } from '../src/ui/kit';
 import { useLayoutKind } from '../src/ui/layout';
 import { LogoMark } from '../src/ui/Logo';
 import { ProductPhoto } from '../src/ui/ProductImage';
@@ -197,7 +198,7 @@ function Popular({ popular, showPrices }: { popular: ReturnType<typeof useApi<Pa
       <Reveal>
         <View style={{ flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', gap: space.lg, flexWrap: 'wrap' }}>
           <SectionHead eyebrow={t.site.navProducts} title={t.site.popularTitle} intro={t.site.popularIntro} />
-          <TextLink label={t.site.viewAll} onPress={() => router.push('/catalogue')} />
+          {popular.data?.items.length === 0 ? null : <TextLink label={t.site.viewAll} onPress={() => router.push('/catalogue')} />}
         </View>
       </Reveal>
       {popular.data ? (
@@ -206,7 +207,7 @@ function Popular({ popular, showPrices }: { popular: ReturnType<typeof useApi<Pa
             <ProductGrid products={popular.data.items} showPrices={showPrices} />
           </Reveal>
         ) : (
-          <Text style={[body(), { color: color.muted }]}>{t.site.noProducts}</Text>
+          <EmptyState icon="products" {...t.empty.homeProducts} action={<Button label={t.site.requestQuote} onPress={() => router.push('/quote')} />} />
         )
       ) : popular.isError ? (
         <ErrorRetry error={popular.error} onRetry={() => popular.refetch()} />
