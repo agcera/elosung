@@ -125,6 +125,7 @@ Take a backup first (`docker compose ... exec backup backup.sh once`). Migration
 
 - Android: when a push to `main` changes `app/` and every check passes, GitHub starts a build at Expo (`android` job in `.github/workflows/ci.yml`, settings in `app/eas.json`). Expo reports the finished APK to `POST /api/v1/app-builds/expo`, and admins, store managers and marketers download the newest one from their dashboard. Customers and visitors do not see it, but anyone who is given the link can open it.
 - The link stops working when Expo deletes the file; the dashboard then says so. To build again without a change, run the CI workflow on `main` from the GitHub Actions page. Do the same when a push that changed `app/` failed its checks and the fix was outside `app/`: that fix alone starts no build.
+- When `packageManager` in `app/package.json` changes, set the same pnpm version in `app/eas.json`. Do not turn on `corepack` there: with a fixed Node version, Expo then fails to install pnpm.
 - The API address `https://elosung.rw` is fixed in `app/eas.json`. Release builds do not allow plain `http://` addresses.
 - For a debug APK on your own machine, run `pnpm exec expo prebuild`, then `android/gradlew assembleDebug`.
 - Build the iOS app with `EXPO_PUBLIC_API_URL=https://<DOMAIN>`; the address is fixed at build time.
@@ -170,6 +171,6 @@ People can install the website from the browser: "Install app" in Chrome and Edg
 
 - `deploy/ansible/teardown.yml` has passed a syntax check only.
 - Installing the website as an app passed Chrome's own check on a local copy; it has not been tried on a phone or in Edge.
-- No Android build has run at Expo yet, and the `android` job has not run on GitHub. The webhook was tested with reports signed the way Expo documents.
+- An Android build started by hand succeeded at Expo (2027-01-01); the `android` job has not run on GitHub, and Expo has not sent a real report yet. The webhook was tested with reports signed the way Expo documents.
 - On the Ansible server, uploading a picture to Supabase storage and sending an email have not been tried yet.
 - The whole stack (`deploy/docker-compose.prod.yml`) was checked with `docker compose config` and shell syntax checks only. Its two images build; it has not been deployed.

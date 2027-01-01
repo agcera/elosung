@@ -44,6 +44,12 @@
       ],
       "@react-native-community/datetimepicker",
       "expo-font"
-    ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "395cb6c8-afaa-47a7-a163-1733aff954b9"
+      }
+    },
+    "owner": "elosung-ltd"
   }
 }

@@ -6,7 +6,7 @@
   "build": {
     "production": {
       "node": "24.22.3",
-      "corepack": true,
+      "pnpm": "12.21.0",
       "distribution": "internal",
       "autoIncrement": true,
       "android": {
