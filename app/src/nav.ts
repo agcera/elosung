@@ -21,6 +21,7 @@ export type RouteName =
   | 'users'
   | 'setup'
   | 'audit'
+  | 'activity'
   | 'quote-requests'
   | 'settings'
   | 'more';
@@ -66,6 +67,7 @@ export const NAV: NavItem[] = [
   { route: 'users', href: '/users', icon: 'users', label: (t) => t.nav.users, roles: ADMIN, group: 'settings' },
   { route: 'setup', href: '/setup', icon: 'setup', label: (t) => t.nav.setup, roles: ADMIN, group: 'settings' },
   { route: 'audit', href: '/audit', icon: 'audit', label: (t) => t.nav.audit, roles: ADMIN, group: 'settings' },
+  { route: 'activity', href: '/activity', icon: 'eye', label: (t) => t.nav.activity, roles: ADMIN, group: 'settings' },
 ];
 
 export const navFor = (role: Role) => NAV.filter((n) => n.roles.includes(role));

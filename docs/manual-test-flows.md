@@ -119,6 +119,7 @@ Accounts: admin@example.test (Admin), manager.remera@ / manager.musanze@ / manag
 ## 15. Settings and audit (Admin)
 1. Settings: change phone, address, taglines, toggle show prices ✅ → public site updates, prices visible. ❌ email `info` → "enter a valid email address"; tagline > 200 chars → "must be at most 200 characters".
 2. Audit: filter by table `sales`, action UPDATE → shows who changed what and when, including the reversals above. Audit cannot be edited.
+3. Activity: sign in as a manager on a second device → within 10 seconds the manager is under "Online now" with the open screen; close that tab → gone after about 90 seconds. Switch the period from Seconds to Months. In "What users did", filter by name and kind; open a row → address and result. ❌ manager opening `/activity` → "You are not allowed to do this."
 
 ## 16. Layout and devices
 1. Repeat a few flows at phone width (≈390 px) and on iOS/Android: menus, tables, sheets, file pickers, PDF download/share.

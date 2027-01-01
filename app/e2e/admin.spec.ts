@@ -110,6 +110,18 @@ test('admin opens an audit entry', async () => {
   await expect(page.getByRole('dialog').getByText('By', { exact: true })).toBeVisible();
 });
 
+test('admin sees who is online and what they did', async () => {
+  await page.goto('/activity');
+  await expect(page.getByRole('heading', { name: 'Activity', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Users over time' })).toBeVisible();
+  await expect(page.getByText('Nobody is using the app right now.')).toHaveCount(0, { timeout: 15_000 });
+  await page.getByRole('radio', { name: 'Minutes' }).click();
+  await expect(page.getByRole('button', { name: /^\d\d:\d\d · Users: [1-9]\d*$/ }).first()).toBeVisible();
+  await page.getByText('Screen opened').last().click();
+  await expect(page.getByRole('dialog').getByText('IP address', { exact: true })).toBeVisible();
+  await page.getByRole('dialog').getByRole('button', { name: 'Close' }).last().click();
+});
+
 test('admin sees business settings and quote requests', async () => {
   await page.goto('/settings');
   await expect(page.getByText('Business settings')).toBeVisible();

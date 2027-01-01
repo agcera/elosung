@@ -68,6 +68,21 @@ fn cases(s: &Scenario) -> Vec<Case> {
             Some(json!({})),
             "A",
         ),
+        c(
+            "POST",
+            "/activity/ping",
+            Some(json!({ "app_id": s.main, "platform": "web", "screen": "/dashboard" })),
+            "AMKC",
+        ),
+        c(
+            "POST",
+            "/activity/errors",
+            Some(json!({ "platform": "web", "screen": "/dashboard", "message": "x" })),
+            "AMKC",
+        ),
+        c("GET", "/activity/now", none(), "A"),
+        c("GET", "/activity/usage?by=days", none(), "A"),
+        c("GET", "/activity/log", none(), "A"),
         c("GET", "/audit", none(), "A"),
         c("GET", "/audit/tables", none(), "A"),
         c("GET", "/stores", none(), "AMK"),
@@ -587,7 +602,7 @@ async fn every_route_has_a_row(pool: PgPool) {
     let covered: BTreeSet<String> = cases(&s)
         .iter()
         .map(|c| {
-            let mut p = c.path.clone();
+            let mut p = c.path.split('?').next().unwrap().to_string();
             for id in ids {
                 p = p.replace(id.as_str(), "{}");
             }

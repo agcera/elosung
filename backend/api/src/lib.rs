@@ -1,3 +1,4 @@
+pub mod activity;
 pub mod archive;
 pub mod attachments;
 pub mod audit;
@@ -43,6 +44,10 @@ pub struct Limits {
     pub login_account: RateLimiter,
     /// Public quote requests per IP address: 5 per hour.
     pub quote_requests: RateLimiter,
+    /// Screen reports from the app: 120 per user per minute, for several open tabs.
+    pub activity: RateLimiter,
+    /// Error reports from the app: 20 per user per minute.
+    pub app_errors: RateLimiter,
     /// Token refresh: 60 per key per minute.
     pub refresh: RateLimiter,
 }
@@ -54,6 +59,8 @@ impl Default for Limits {
             login_ip: RateLimiter::new(100, Duration::from_secs(15 * 60)),
             login_account: RateLimiter::new(30, Duration::from_secs(15 * 60)),
             quote_requests: RateLimiter::new(5, Duration::from_secs(60 * 60)),
+            activity: RateLimiter::new(120, Duration::from_secs(60)),
+            app_errors: RateLimiter::new(20, Duration::from_secs(60)),
             refresh: RateLimiter::new(60, Duration::from_secs(60)),
         }
     }

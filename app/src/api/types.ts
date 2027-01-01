@@ -410,6 +410,37 @@ export type AuditEntry = {
   ip_address: string | null;
 };
 
+export type OnlineVisit = {
+  id: string;
+  user_id: string;
+  full_name: string;
+  role: Role;
+  platform: 'web' | 'ios' | 'android';
+  screen: string;
+  ip_address: string | null;
+  user_agent: string | null;
+  started_at: string;
+  last_seen_at: string;
+};
+
+export type ActivityNow = { online: OnlineVisit[]; users_today: number; users_7_days: number; users_30_days: number };
+
+export type UsageBucket = { starts_at: string; users: number };
+
+export type ActivityEntry = {
+  id: number;
+  occurred_at: string;
+  user_id: string;
+  full_name: string;
+  kind: 'SCREEN' | 'REQUEST' | 'APP_ERROR';
+  screen: string | null;
+  detail: string | null;
+  method: string | null;
+  status: number | null;
+  duration_ms: number | null;
+  ip_address: string | null;
+};
+
 export type BusinessSettings = {
   proforma_validity_days: number;
   company_phone: string;

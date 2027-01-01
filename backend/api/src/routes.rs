@@ -2,6 +2,7 @@ use axum::{
     Json, Router,
     extract::State,
     http::{HeaderName, HeaderValue, Method, StatusCode, header},
+    middleware::from_fn_with_state,
     routing::get,
 };
 use serde_json::{Value, json};
@@ -25,6 +26,7 @@ pub fn router(state: AppState) -> Router {
         .merge(crate::expenses::router())
         .merge(crate::reports::router())
         .merge(crate::search::router())
+        .merge(crate::activity::router())
         .merge(crate::audit::router())
         .merge(crate::site::router())
         .merge(crate::attachments::router());
@@ -57,6 +59,7 @@ pub fn router(state: AppState) -> Router {
     };
     Router::new()
         .nest("/api/v1", api)
+        .layer(from_fn_with_state(state.clone(), crate::activity::record))
         .layer(header(header::X_CONTENT_TYPE_OPTIONS, "nosniff"))
         .layer(header(header::X_FRAME_OPTIONS, "DENY"))
         .layer(header(header::REFERRER_POLICY, "no-referrer"))

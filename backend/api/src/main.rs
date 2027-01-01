@@ -84,6 +84,7 @@ async fn run() -> Result<()> {
             let listener = tokio::net::TcpListener::bind(&state.config.bind_addr).await?;
             tracing::info!(addr = %state.config.bind_addr, "api listening");
             tokio::spawn(elosung_api::debts::reminder_loop(state.clone()));
+            tokio::spawn(elosung_api::activity::purge_loop(state.clone()));
             axum::serve(
                 listener,
                 routes::router(state).into_make_service_with_connect_info::<SocketAddr>(),

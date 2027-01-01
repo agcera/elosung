@@ -2,7 +2,7 @@ use std::net::SocketAddr;
 
 use axum::{
     extract::{ConnectInfo, FromRef, FromRequestParts},
-    http::{header, request::Parts},
+    http::{Extensions, HeaderMap, header, request::Parts},
 };
 use serde::Serialize;
 use uuid::Uuid;
@@ -10,6 +10,7 @@ use uuid::Uuid;
 use super::tokens;
 use crate::{
     AppState,
+    activity::SignedInUser,
     db::RequestContext,
     error::{ApiError, ApiResult},
 };
@@ -63,10 +64,13 @@ impl AuthUser {
 /// Request metadata for auditing, available with or without authentication.
 pub struct Ctx(pub RequestContext);
 
-fn client_ip(parts: &Parts, trust_proxy: bool) -> Option<String> {
+pub(crate) fn client_ip(
+    headers: &HeaderMap,
+    extensions: &Extensions,
+    trust_proxy: bool,
+) -> Option<String> {
     if trust_proxy
-        && let Some(ip) = parts
-            .headers
+        && let Some(ip) = headers
             .get("x-forwarded-for")
             .and_then(|v| v.to_str().ok())
             .and_then(|v| v.split(',').next())
@@ -75,8 +79,7 @@ fn client_ip(parts: &Parts, trust_proxy: bool) -> Option<String> {
     {
         return Some(ip.to_string());
     }
-    parts
-        .extensions
+    extensions
         .get::<ConnectInfo<SocketAddr>>()
         .map(|ConnectInfo(addr)| addr.ip().to_string())
 }
@@ -84,7 +87,7 @@ fn client_ip(parts: &Parts, trust_proxy: bool) -> Option<String> {
 fn context(parts: &Parts, trust_proxy: bool) -> RequestContext {
     RequestContext {
         actor_id: None,
-        ip: client_ip(parts, trust_proxy),
+        ip: client_ip(&parts.headers, &parts.extensions, trust_proxy),
         user_agent: parts
             .headers
             .get(header::USER_AGENT)
@@ -136,6 +139,9 @@ where
         .await?;
 
         let (id, role, store_id) = row.ok_or(ApiError::Unauthenticated)?;
+        if let Some(SignedInUser(slot)) = parts.extensions.get() {
+            let _ = slot.set(id);
+        }
         let mut ctx = context(parts, app.config.trust_proxy);
         ctx.actor_id = Some(id);
         Ok(AuthUser {

@@ -65,6 +65,9 @@ pub async fn scenario(pool: PgPool) -> Scenario {
         let (a, t) = (&a, token.to_string());
         async move { created(&a.post(path, &t, body).await) }
     };
+    let ping = json!({ "app_id": uuid::Uuid::now_v7(), "platform": "web", "screen": "/dashboard" });
+    let pinged = a.post("/activity/ping", &admin, ping).await;
+    assert_eq!(pinged.status, StatusCode::NO_CONTENT, "{:?}", pinged.body);
     let main = created(&main_store(&a).await);
     let branch = post(
         "/stores",

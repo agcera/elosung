@@ -3,6 +3,7 @@ import { Tabs } from 'expo-router/js-tabs';
 import { ActivityIndicator, Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { useActivityReports } from '../../src/activity';
 import { useAuth } from '../../src/auth/AuthProvider';
 import { useI18n } from '../../src/i18n';
 import { MORE, NAV, navGroups, phoneTabs, type NavGroup, type RouteName } from '../../src/nav';
@@ -34,6 +35,7 @@ export default function AppLayout() {
 }
 
 function Shell() {
+  useActivityReports();
   const kind = useLayoutKind();
   return kind === 'phone' ? <PhoneTabs /> : <SidebarShell compact={kind === 'tablet'} />;
 }

@@ -79,6 +79,12 @@ export function date(iso: string | Date | null | undefined): string {
   return `${pad(d.getUTCDate())}/${pad(d.getUTCMonth() + 1)}/${d.getUTCFullYear()}`;
 }
 
+/** hh:mm:ss in Kigali time. */
+export function clock(iso: string | Date): string {
+  const d = kigali(iso);
+  return `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}`;
+}
+
 /** dd/mm/yyyy hh:mm in Kigali time. */
 export function dateTime(iso: string | Date | null | undefined): string {
   if (!iso) return '—';

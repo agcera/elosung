@@ -13,6 +13,20 @@ use sqlx::PgPool;
 
 /// (constraint, table, SET clause, optional row filter)
 const CASES: &[(&str, &str, &str, &str)] = &[
+    ("activity_log_kind", "activity_log", "kind = 'OTHER'", ""),
+    (
+        "activity_log_request_fields",
+        "activity_log",
+        "method = 'POST'",
+        "WHERE kind = 'SCREEN'",
+    ),
+    ("app_visits_platform", "app_visits", "platform = 'tv'", ""),
+    (
+        "app_visits_seen_after_start",
+        "app_visits",
+        "last_seen_at = started_at - interval '1 second'",
+        "",
+    ),
     (
         "attachments_content_type",
         "attachments",

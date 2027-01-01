@@ -5,7 +5,7 @@ const routes = (items: { route: string }[]) => items.map((i) => i.route);
 
 describe('navigation by role', () => {
   it('shows admin-only sections to admins only', () => {
-    for (const route of ['purchases', 'suppliers', 'discounts', 'users', 'setup', 'audit']) {
+    for (const route of ['purchases', 'suppliers', 'discounts', 'users', 'setup', 'audit', 'activity']) {
       expect(routes(navFor('ADMIN'))).toContain(route);
       expect(routes(navFor('STORE_MANAGER'))).not.toContain(route);
     }
