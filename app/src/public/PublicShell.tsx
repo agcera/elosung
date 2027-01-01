@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Link, useRouter } from 'expo-router';
+import Head from 'expo-router/head';
 import { StatusBar } from 'expo-status-bar';
 import type { ReactNode } from 'react';
 import { Platform, Pressable, ScrollView, Text, View, type PressableStateCallbackType } from 'react-native';
@@ -24,10 +25,22 @@ const publicClient = new QueryClient({
 
 export const CONTENT_WIDTH = 1120;
 
-/** Header, footer and data client for the pages visitors see without signing in. */
-export function PublicShell({ children }: { children: ReactNode }) {
+const SITE_URL = 'https://elosung.rw';
+const PAGE_PATHS = { home: '/', catalogue: '/catalogue', quote: '/quote' } as const;
+
+/** Header, footer and data client for the pages visitors see without signing in. `page` is set on pages meant for search results. */
+export function PublicShell({ page, children }: { page?: keyof typeof PAGE_PATHS; children: ReactNode }) {
+  const { t, lang } = useI18n();
   return (
     <QueryClientProvider client={publicClient}>
+      {page && Platform.OS === 'web' ? (
+        <Head>
+          <html lang={lang} />
+          <title>{t.site.pages[page].title}</title>
+          <meta name="description" content={t.site.pages[page].description} />
+          <link rel="canonical" href={`${SITE_URL}${PAGE_PATHS[page]}`} />
+        </Head>
+      ) : null}
       <SafeAreaView style={{ flex: 1, backgroundColor: color.canvas }} edges={['top', 'left', 'right']}>
         <StatusBar style="dark" />
         <ScrollView contentContainerStyle={{ flexGrow: 1 }} keyboardShouldPersistTaps="handled" stickyHeaderIndices={[0]}>

@@ -19,6 +19,39 @@ test('the homepage shows the company, popular products and the catalogue', async
   await expect(page.getByText(/Products found: \d+/)).toBeVisible();
 });
 
+test('search engines get a title, description and address for each public page', async ({ page, request }) => {
+  const description = page.locator('meta[name="description"]');
+  const canonical = page.locator('link[rel="canonical"]');
+  await page.goto('/');
+  await expect(page).toHaveTitle('E,Losung Ltd: home and business supplies in Rwanda');
+  await expect(canonical).toHaveAttribute('href', 'https://elosung.rw/');
+  await expect(description).toHaveCount(1);
+  await page.getByRole('link', { name: 'View all products' }).click();
+  await expect(page).toHaveTitle('Products | E,Losung Ltd');
+  await expect(canonical).toHaveAttribute('href', 'https://elosung.rw/catalogue');
+  await expect(description).toHaveAttribute('content', /^All products from/);
+  await page.goto('/quote');
+  await expect(page).toHaveTitle('Request a quote | E,Losung Ltd');
+  await page.goto('/sign-in');
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+  await expect(canonical).toHaveCount(0);
+
+  const robots = await (await request.get('/robots.txt')).text();
+  expect(robots).toContain('Sitemap: https://elosung.rw/sitemap.xml');
+  expect(await (await request.get('/sitemap.xml')).text()).toContain('<loc>https://elosung.rw/catalogue</loc>');
+});
+
+test('the site can be installed as an app', async ({ page, request }) => {
+  await page.goto('/');
+  await expect(page.locator('link[rel="manifest"]')).toHaveAttribute('href', '/manifest.json');
+  const manifest = await (await request.get('/manifest.json')).json();
+  for (const src of [...manifest.icons.map((i: { src: string }) => i.src), '/apple-touch-icon.png']) {
+    expect((await request.get(src)).headers()['content-type'], src).toBe('image/png');
+  }
+  await page.goto(manifest.start_url);
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
+});
+
 test('a chosen product reaches the quote form, which checks required fields', async ({ page }) => {
   await page.goto('/catalogue');
   await page.getByRole('button', { name: 'Add to quote' }).first().click();

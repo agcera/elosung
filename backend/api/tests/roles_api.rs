@@ -83,6 +83,7 @@ fn cases(s: &Scenario) -> Vec<Case> {
         c("GET", "/activity/now", none(), "A"),
         c("GET", "/activity/usage?by=days", none(), "A"),
         c("GET", "/activity/log", none(), "A"),
+        c("GET", "/app-builds/latest", none(), "AMK"),
         c("GET", "/audit", none(), "A"),
         c("GET", "/audit/tables", none(), "A"),
         c("GET", "/stores", none(), "AMK"),
@@ -458,6 +459,7 @@ fn cases(s: &Scenario) -> Vec<Case> {
             "*",
         ),
         c("POST", "/public/quote-requests", none(), "-"),
+        c("POST", "/app-builds/expo", none(), "-"),
         c("POST", "/auth/login", none(), "-"),
         c("POST", "/auth/refresh", none(), "-"),
         c("POST", "/auth/logout", none(), "-"),
@@ -540,7 +542,7 @@ async fn every_route_refuses_roles_that_may_not_use_it(pool: PgPool) {
     let mut failures = Vec::new();
     for case in cases(&s) {
         let what = format!("{} {}", case.method, case.path);
-        // Sign-in and public form routes need no account; auth_api and site_api test them.
+        // Sign-in, public form and webhook routes need no account; auth_api, site_api and app_builds_api test them.
         if case.allowed == "-" {
             continue;
         }

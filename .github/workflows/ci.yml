@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
   pull_request:
+  # Run on main to build the Android app again, for example when its download link has expired.
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -149,3 +151,45 @@ jobs:
           path: |
             app/test-results
             ${{ runner.temp }}/elosung-e2e-*
+
+  # Expo builds the APK and reports it to the API, which offers it on the staff dashboard (docs/deploy.md).
+  android:
+    needs: [audit, backend, app, e2e]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - name: Check whether the app changed
+        id: changes
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          app=true
+          if [ "$EVENT" = push ]; then
+            changed=$(git diff --name-only "$BEFORE" "$GITHUB_SHA" -- .)
+            if [ -z "$changed" ]; then app=false; fi
+          fi
+          echo "app=$app" >> "$GITHUB_OUTPUT"
+      - if: steps.changes.outputs.app == 'true'
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          package_json_file: app/package.json
+      - if: steps.changes.outputs.app == 'true'
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: app/pnpm-lock.yaml
+      - if: steps.changes.outputs.app == 'true'
+        run: pnpm install --frozen-lockfile
+      - name: Start the Android build
+        if: steps.changes.outputs.app == 'true'
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: pnpm dlx eas-cli@28.5.0 build --platform android --profile production --non-interactive --no-wait

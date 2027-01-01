@@ -1,4 +1,5 @@
 pub mod activity;
+pub mod app_builds;
 pub mod archive;
 pub mod attachments;
 pub mod audit;

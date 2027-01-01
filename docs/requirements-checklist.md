@@ -96,6 +96,9 @@ Test files are under `backend/api/tests/`; "db" = `db_rules.rs`, "auth" = `auth_
 | Admin, manager, marketer and customer screens | Done | `app/app/(app)/`; phases 7b and 7c in the plan |
 | Audit log screen and API | Done | `GET /audit`, `/audit/tables` (admin); `app/app/(app)/audit.tsx`; `reports_api.rs::audit_log_is_listed_for_admin_only`; e2e. Sign-in session rows are hidden unless that table is picked |
 | Who is online and what users did (owner request 2026-12-29) | Done | `POST /activity/ping`, `/activity/errors` from the app; `GET /activity/now`, `/usage`, `/log` (admin); `app/app/(app)/activity.tsx`; `activity_api.rs`; e2e. Signed-in users only. Reports from the iOS and Android apps not tried yet |
+| Android builds on push to `main`, offered to staff (owner request 2027-01-01) | Built, needs owner setup | `android` job in `ci.yml`, `app/eas.json`; `POST /app-builds/expo` (signed by Expo), `GET /app-builds/latest` (admin, manager, marketer); dashboard card; `app_builds_api.rs`, `dashboard.test.tsx`, e2e. No build has run at Expo yet; setup steps in `docs/deploy.md` |
+| Search engines (owner request 2027-01-01) | Built, not deployed | `app/public/` (`robots.txt`, `sitemap.xml`, link preview tags); title, description and address per public page; Caddy marks other pages `noindex`; e2e |
+| Website installable as an app (owner request 2027-01-01) | Built, not deployed | `app/public/manifest.json` and icons; opens on the dashboard, or sign-in when signed out; e2e. Needs a connection; not tried on a phone |
 | Settings (quote validity etc.) | Done | Admin "Business settings" (`GET/PUT /settings`): default proforma validity, company contact details, about text, website prices on/off; `site_api.rs::admin_edits_settings_and_proformas_use_the_default_validity` |
 | Product images (`image_url?` in the brief) | Done | One picture per product, stored in object storage, JPEG/PNG/WebP up to 5 MB; `site_api.rs::product_images_are_checked_stored_and_served_publicly` |
 | Transfer correction | Done | Admin-only full reversal with reason, refused if the destination no longer holds the stock; `stock_api.rs::reversing_a_transfer_moves_stock_back_unless_it_was_used` |
@@ -118,5 +121,5 @@ Test files are under `backend/api/tests/`; "db" = `db_rules.rs`, "auth" = `auth_
 | Deployment, backup/restore, SMTP docs | Done | `docs/deploy.md`, `docs/backup-restore.md`, `docs/email.md` |
 | Web build, Android debug APK, iOS simulator build | Done | Plan, phase 7d |
 | Test coverage | Done | Measured 2026-12-13: backend 86% of lines (`cargo llvm-cov`); app jest 24% of lines (most screens are covered by e2e, which is not measured). Reports uploaded by CI |
-| Frontend unit, component and e2e tests | Done | jest: 9 files, 51 tests, including the sale, payment, proforma, purchase and product forms; Playwright `app/e2e/` (21 tests, 31 runs: 6 signed-out, 10 admin at desktop and phone sizes, 5 role-by-role business flows); e2e runs in CI |
+| Frontend unit, component and e2e tests | Done | jest: 10 files, 55 tests, including the sale, payment, proforma, purchase and product forms; Playwright `app/e2e/` (24 tests, 35 runs: 8 signed-out, 11 admin at desktop and phone sizes, 5 role-by-role business flows); e2e runs in CI |
 | Release signing, store distribution, hosting | Owner | Apple / Google accounts, signing keys, server, domain |

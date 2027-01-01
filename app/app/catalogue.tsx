@@ -23,7 +23,7 @@ const PER_PAGE = 12;
 
 export default function Catalogue() {
   return (
-    <PublicShell>
+    <PublicShell page="catalogue">
       <CatalogueBody />
     </PublicShell>
   );

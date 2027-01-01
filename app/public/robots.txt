@@ -1,0 +1,7 @@
+# The public pages load their products from /api/v1/public/. Signed-in pages stay out of
+# search results through the X-Robots-Tag header set by Caddy, which crawlers must be able to read.
+User-agent: *
+Disallow: /api/
+Allow: /api/v1/public/
+
+Sitemap: https://elosung.rw/sitemap.xml

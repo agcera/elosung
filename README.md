@@ -61,7 +61,7 @@ Backend tests (`backend/api/tests/`) create throwaway databases, so `DATABASE_UR
 - `db_triggers.rs`: every error a trigger can raise, every role check inside triggers, and every blocked change on append-only tables; fails if a migration adds a `RAISE` or role check without a case.
 - `db_rules.rs`: stock, ledger, posting, discount, payment and audit rules as whole scenarios.
 - `roles_api.rs`: every API route against every role and no sign-in; fails if a route has no row.
-- `activity_api.rs`, `auth_api.rs`, `stock_api.rs`, `proforma_api.rs`, `sales_api.rs`, `reports_api.rs`, `site_api.rs`: API behaviour.
+- `activity_api.rs`, `app_builds_api.rs`, `auth_api.rs`, `stock_api.rs`, `proforma_api.rs`, `sales_api.rs`, `reports_api.rs`, `site_api.rs`: API behaviour.
 
 ```bash
 cd backend && DATABASE_URL=postgres://elosung_migrator:<password>@localhost:5432/postgres cargo test

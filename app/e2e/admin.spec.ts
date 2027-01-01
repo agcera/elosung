@@ -1,4 +1,6 @@
-import { expect, test, type Page } from '@playwright/test';
+import { createHmac, randomUUID } from 'node:crypto';
+
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
 import { choose, newPage } from './support';
 
@@ -9,9 +11,30 @@ const password = process.env.E2E_ADMIN_PASSWORD;
 // between browser contexts because the API revokes a reused one.
 test.describe.configure({ mode: 'serial' });
 
+const apkUrl = 'https://expo.dev/artifacts/eas/e2e.apk';
 let page: Page;
 
-test.beforeAll(async ({ browser }, info) => {
+/** Sends the signed report Expo sends when an Android build has finished. */
+async function reportAndroidBuild(request: APIRequestContext) {
+  const data = JSON.stringify({
+    id: randomUUID(),
+    platform: 'android',
+    status: 'finished',
+    artifacts: { buildUrl: apkUrl },
+    metadata: { appVersion: '0.1.0', appBuildVersion: '7', buildProfile: 'production' },
+    completedAt: '2027-01-01T10:00:00.000Z',
+    expirationDate: '2099-01-01T10:00:00.000Z',
+  });
+  const signature = createHmac('sha1', process.env.E2E_EXPO_WEBHOOK_SECRET!).update(data).digest('hex');
+  const res = await request.post(`${process.env.E2E_API_URL}/api/v1/app-builds/expo`, {
+    data,
+    headers: { 'content-type': 'application/json', 'expo-signature': `sha1=${signature}` },
+  });
+  expect(res.status()).toBe(204);
+}
+
+test.beforeAll(async ({ browser, request }, info) => {
+  await reportAndroidBuild(request);
   page = await newPage(browser, info);
   await page.goto('/sign-in');
   await page.getByLabel('Email or username').fill(email!);
@@ -26,6 +49,16 @@ test.afterAll(async () => {
 
 test('admin sees the dashboard', async () => {
   await expect(page.getByText('Sales this month')).toBeVisible();
+});
+
+test('an Android build reported by Expo is offered on the dashboard', async () => {
+  await expect(page.getByText('Version 0.1.0 (7), 01/01/2027')).toBeVisible();
+  await page.context().route(apkUrl, (route) => route.fulfill({ body: 'apk' }));
+  const opened = page.context().waitForEvent('page');
+  await page.getByRole('button', { name: 'Download' }).click();
+  const download = await opened;
+  await expect.poll(() => download.url()).toBe(apkUrl);
+  await download.close();
 });
 
 test('the homepage opened from the dashboard shares no gradient names with the one under it', async () => {

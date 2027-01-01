@@ -87,6 +87,7 @@ This stack runs on one Linux server with Docker: Caddy (HTTPS, web app, proxy to
    - `POSTGRES_PASSWORD`, `ELOSUNG_APP_PASSWORD`, `ELOSUNG_READONLY_PASSWORD` (long random values, for example `openssl rand -base64 32`);
    - `EMAIL_FROM` (an address on the domain validated in Mailjet), `MAILJET_API_KEY`, `MAILJET_SECRET_KEY`;
    - optionally `SENTRY_DSN` (and `SENTRY_ENVIRONMENT`) to send API errors and panics to Sentry. Left empty, nothing is sent. Only the API reports errors; the app does not;
+   - optionally `EXPO_WEBHOOK_SECRET`, to offer Android builds to staff (see "Mobile apps");
    - `R2_ACCOUNT_ID`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`.
 
    The Compose file sets the database URLs, `APP_BASE_URL`, `COOKIE_SECURE=true`, `TRUST_PROXY=true` and `CORS_ORIGINS` from `DOMAIN`. Keep `deploy/.env` readable only by the deploy user (`chmod 600`).
@@ -122,12 +123,53 @@ Take a backup first (`docker compose ... exec backup backup.sh once`). Migration
 
 ## Mobile apps
 
-- Build the Android and iOS apps with `EXPO_PUBLIC_API_URL=https://<DOMAIN>`; the address is fixed at build time.
-- Android: the repository builds a debug APK (`pnpm exec expo prebuild`, then `android/gradlew assembleDebug`). A release build needs the owner's upload key and a Google Play developer account; release builds do not allow plain `http://` API addresses.
+- Android: when a push to `main` changes `app/` and every check passes, GitHub starts a build at Expo (`android` job in `.github/workflows/ci.yml`, settings in `app/eas.json`). Expo reports the finished APK to `POST /api/v1/app-builds/expo`, and admins, store managers and marketers download the newest one from their dashboard. Customers and visitors do not see it, but anyone who is given the link can open it.
+- The link stops working when Expo deletes the file; the dashboard then says so. To build again without a change, run the CI workflow on `main` from the GitHub Actions page. Do the same when a push that changed `app/` failed its checks and the fix was outside `app/`: that fix alone starts no build.
+- The API address `https://elosung.rw` is fixed in `app/eas.json`. Release builds do not allow plain `http://` addresses.
+- For a debug APK on your own machine, run `pnpm exec expo prebuild`, then `android/gradlew assembleDebug`.
+- Build the iOS app with `EXPO_PUBLIC_API_URL=https://<DOMAIN>`; the address is fixed at build time.
 - iOS: TestFlight and the App Store need the owner's Apple Developer Program membership and signing set up in Xcode or EAS.
+
+### Android build setup (once)
+
+Do this before the first push to `main` that includes `app/eas.json`; until then the `android` job fails.
+
+1. Create an account on [expo.dev](https://expo.dev).
+2. Sign in, link the project and make the first build. Answer yes when asked to create an Android keystore: Expo keeps it, and every later build must be signed with it to install over the previous one.
+
+   ```bash
+   cd app
+   npx eas-cli@28.5.0 login
+   npx eas-cli@28.5.0 init
+   npx eas-cli@28.5.0 build --platform android --profile production
+   ```
+
+   `init` writes the project id to `app/app.json`; commit it.
+3. Create an access token on expo.dev (Account settings → Access tokens) and save it in GitHub as the repository secret `EXPO_TOKEN` (Settings → Secrets and variables → Actions).
+4. Generate a secret with `openssl rand -hex 32`, set it as `expo_webhook_secret` in `deploy/ansible/group_vars/all.yml` and deploy.
+5. Create the webhook; it asks for the secret from step 4:
+
+   ```bash
+   cd app
+   npx eas-cli@28.5.0 webhook:create --event BUILD --url https://elosung.rw/api/v1/app-builds/expo
+   ```
+
+Builds finished before step 5 are not reported. Run the CI workflow on `main` once to get the first one on the dashboard.
+
+## Website as an installed app
+
+People can install the website from the browser: "Install app" in Chrome and Edge, or Share → "Add to Home Screen" on an iPhone. It opens without browser bars on the dashboard, or on sign-in when signed out. It updates with each deploy and needs a connection. Name, colours and icons: `app/public/manifest.json`; the icons are made from `app/assets/icon.png`.
+
+## Search engines
+
+- `app/public/robots.txt` and `app/public/sitemap.xml` list the three public pages. Add a new public page to the sitemap, to `PAGE_PATHS` in `app/src/public/PublicShell.tsx` and to the `@unlisted` line in `deploy/Caddyfile` and `deploy/ansible/templates/Caddyfile.j2`; Caddy marks every other page `noindex`.
+- Each public page has its own title and description (`site.pages` in `app/src/i18n/`). Link previews use the fixed text in `app/public/index.html`.
+- To have Google read the site, add `elosung.rw` in [Google Search Console](https://search.google.com/search-console) and submit `https://elosung.rw/sitemap.xml`.
 
 ## Not yet verified
 
 - `deploy/ansible/teardown.yml` has passed a syntax check only.
+- Installing the website as an app passed Chrome's own check on a local copy; it has not been tried on a phone or in Edge.
+- No Android build has run at Expo yet, and the `android` job has not run on GitHub. The webhook was tested with reports signed the way Expo documents.
 - On the Ansible server, uploading a picture to Supabase storage and sending an email have not been tried yet.
 - The whole stack (`deploy/docker-compose.prod.yml`) was checked with `docker compose config` and shell syntax checks only. Its two images build; it has not been deployed.

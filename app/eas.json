@@ -1,0 +1,20 @@
+{
+  "cli": {
+    "version": ">=28.5.0",
+    "appVersionSource": "remote"
+  },
+  "build": {
+    "production": {
+      "node": "24.22.3",
+      "corepack": true,
+      "distribution": "internal",
+      "autoIncrement": true,
+      "android": {
+        "buildType": "apk"
+      },
+      "env": {
+        "EXPO_PUBLIC_API_URL": "https://elosung.rw"
+      }
+    }
+  }
+}

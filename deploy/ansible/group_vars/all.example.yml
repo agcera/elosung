@@ -28,3 +28,6 @@ mailjet_secret_key: change-me
 
 # Error reporting is off while this is empty.
 sentry_dsn: ""
+
+# Shared with the Expo webhook that reports finished Android builds (docs/deploy.md, "Mobile apps"); empty turns it off.
+expo_webhook_secret: ""

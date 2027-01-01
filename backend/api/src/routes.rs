@@ -27,6 +27,7 @@ pub fn router(state: AppState) -> Router {
         .merge(crate::reports::router())
         .merge(crate::search::router())
         .merge(crate::activity::router())
+        .merge(crate::app_builds::router())
         .merge(crate::audit::router())
         .merge(crate::site::router())
         .merge(crate::attachments::router());

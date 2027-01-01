@@ -648,6 +648,10 @@ export const en = {
     proformasConverted: 'Converted this month',
     yourDebt: 'Amount you owe',
     openInvoices: 'Unpaid invoices',
+    androidApp: 'Android app',
+    androidVersion: 'Version {version} ({build}), {date}',
+    androidDownload: 'Download',
+    androidExpired: 'The download link has expired. A new one appears after the next app update.',
   },
   settings: {
     title: 'Settings',
@@ -692,6 +696,20 @@ export const en = {
     markHandled: 'Mark as handled',
   },
   site: {
+    pages: {
+      home: {
+        title: 'E,Losung Ltd: home and business supplies in Rwanda',
+        description: 'Home and business supplies in Rwanda. Browse our products, see what is in stock and request a quote online.',
+      },
+      catalogue: {
+        title: 'Products | E,Losung Ltd',
+        description: 'All products from E,Losung Ltd for homes and businesses in Rwanda. Search by name or category and add what you need to a quote.',
+      },
+      quote: {
+        title: 'Request a quote | E,Losung Ltd',
+        description: 'Send your list of products and quantities to E,Losung Ltd. Our team replies with prices and availability.',
+      },
+    },
     home: 'Home',
     backToWebsite: 'Back to the website',
     navProducts: 'Products',

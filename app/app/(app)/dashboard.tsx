@@ -1,12 +1,13 @@
-import { Text, View } from 'react-native';
+import { Linking, Text, View } from 'react-native';
 
 import { useApi, useOnline, type Dashboard } from '../../src/api/hooks';
+import type { AppBuild } from '../../src/api/types';
 import { useUser } from '../../src/auth/AuthProvider';
-import { dateTime, money, moneyShort, qty, qtyShort } from '../../src/format';
+import { date, dateTime, money, moneyShort, qty, qtyShort } from '../../src/format';
 import { fill, useI18n } from '../../src/i18n';
 import { color, space, type } from '../../src/theme';
 import { CodeSearch } from '../../src/ui/CodeSearch';
-import { Skeleton } from '../../src/ui/data';
+import { ErrorRetry, Skeleton } from '../../src/ui/data';
 import type { IconName } from '../../src/ui/icons';
 import { Banner, Button, Card, Screen, Stat } from '../../src/ui/kit';
 
@@ -45,6 +46,7 @@ export default function DashboardScreen() {
         {user.full_name} · {t.roles[user.role]}
       </Text>
       <CodeSearch />
+      {user.role !== 'CUSTOMER' ? <AndroidApp /> : null}
       {!online && d ? <Banner tone="warning">{t.common.offline}</Banner> : null}
       {q.isPending ? (
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.md }} accessibilityLabel={t.common.loading} accessibilityRole="progressbar">
@@ -75,5 +77,27 @@ export default function DashboardScreen() {
         </>
       )}
     </Screen>
+  );
+}
+
+/** The newest Android build for staff; nothing shows before the first one. */
+function AndroidApp() {
+  const D = useI18n().t.dashboard;
+  const q = useApi<AppBuild | null>('/app-builds/latest');
+  const build = q.data;
+  if (q.isError && !build) return <ErrorRetry error={q.error} onRetry={() => q.refetch()} />;
+  if (!build) return null;
+  const url = build.download_url;
+  return (
+    <Card style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: space.md }}>
+      <View style={{ flexShrink: 1, gap: 2 }}>
+        <Text style={[type.label, { color: color.ink }]}>{D.androidApp}</Text>
+        <Text style={[type.small, { color: color.muted }]}>
+          {fill(D.androidVersion, { version: build.version, build: build.build_number, date: date(build.finished_at) })}
+        </Text>
+        {url ? null : <Text style={[type.small, { color: color.muted }]}>{D.androidExpired}</Text>}
+      </View>
+      {url ? <Button variant="secondary" label={D.androidDownload} onPress={() => Linking.openURL(url)} /> : null}
+    </Card>
   );
 }

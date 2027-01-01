@@ -42,6 +42,8 @@ pub struct Config {
     pub email_from: String,
     pub email_from_name: String,
     pub storage: StorageConfig,
+    /// Shared with the Expo webhook that reports finished app builds; without it the route is off.
+    pub expo_webhook_secret: Option<String>,
 }
 
 const HIDDEN: &str = "<hidden>";
@@ -89,6 +91,10 @@ impl std::fmt::Debug for Config {
             .field("email_from", &self.email_from)
             .field("email_from_name", &self.email_from_name)
             .field("storage", &self.storage)
+            .field(
+                "expo_webhook_secret",
+                &self.expo_webhook_secret.as_ref().map(|_| HIDDEN),
+            )
             .finish()
     }
 }
@@ -133,6 +139,7 @@ impl Config {
                     .context("STORAGE_SECRET_ACCESS_KEY is required")?,
                 region: var("STORAGE_REGION").unwrap_or_else(|| "auto".into()),
             },
+            expo_webhook_secret: var("EXPO_WEBHOOK_SECRET"),
         })
     }
 }
@@ -205,6 +212,7 @@ mod tests {
                 secret_access_key: "storage-secret".into(),
                 region: "auto".into(),
             },
+            expo_webhook_secret: Some("expo-secret".into()),
         };
         let mailjet = EmailConfig::Mailjet {
             api_key: "public-id".into(),
@@ -218,6 +226,7 @@ mod tests {
             "key-secret",
             "storage-secret",
             "mailjet-secret",
+            "expo-secret",
         ] {
             assert!(!out.contains(secret), "{secret} leaked: {out}");
         }

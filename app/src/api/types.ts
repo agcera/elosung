@@ -441,6 +441,14 @@ export type ActivityEntry = {
   ip_address: string | null;
 };
 
+export type AppBuild = {
+  version: string;
+  build_number: string;
+  /** Null once the file has been deleted. */
+  download_url: string | null;
+  finished_at: string;
+};
+
 export type BusinessSettings = {
   proforma_validity_days: number;
   company_phone: string;

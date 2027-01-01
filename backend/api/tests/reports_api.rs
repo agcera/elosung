@@ -72,12 +72,13 @@ async fn setup(pool: PgPool) -> Fx {
             json!({ "company_name": "Supply Co", "contact_person": "Sam", "phone": "0788000000" }),
         )
         .await;
-    for (qty, cost, day) in [("6", "2000", "2026-12-01"), ("4", "2500", "2026-12-02")] {
+    // Dated today, because reports cover the current month unless asked otherwise.
+    for (qty, cost) in [("6", "2000"), ("4", "2500")] {
         let res = a
             .post(
                 "/purchases",
                 &admin,
-                json!({ "supplier_id": id(&supplier.body), "purchase_date": day,
+                json!({ "supplier_id": id(&supplier.body), "purchase_date": kigali_today(),
                         "items": [{ "product_id": product, "qty": qty, "unit_cost": cost }] }),
             )
             .await;
@@ -514,9 +515,7 @@ async fn purchase_proforma_marketing_and_store_reports_for_admin_only(pool: PgPo
         )
         .await;
     assert_eq!(one.body["rows"].as_array().unwrap().len(), 1);
-    let days =
-        fx.a.get("/reports/business?group_by=day&from=2026-12-01", &fx.admin)
-            .await;
+    let days = fx.a.get("/reports/business?group_by=day", &fx.admin).await;
     assert_eq!(days.status, StatusCode::OK, "{:?}", days.body);
     let t = &days.body["totals"];
     assert_eq!(dec(&t["net_sales"]), d("12000"));

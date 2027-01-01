@@ -53,6 +53,10 @@
 	}
 
 	handle {
+		# Only the public pages and their files may appear in search results.
+		@unlisted not path / /catalogue /quote /robots.txt /sitemap.xml /favicon.ico /icon.png /_expo/* /assets/*
+		header @unlisted X-Robots-Tag noindex
+
 		root * /srv
 		try_files {path} /index.html
 		file_server

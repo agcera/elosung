@@ -651,6 +651,10 @@ export const rw: Dictionary = {
     proformasConverted: 'Zahindutse igurisha uku kwezi',
     yourDebt: 'Amafaranga ubereyemo',
     openInvoices: 'Fagitire zitishyuwe',
+    androidApp: 'Porogaramu ya Android',
+    androidVersion: 'Verisiyo {version} ({build}), {date}',
+    androidDownload: 'Kurura',
+    androidExpired: 'Aho kuyikurura harangije igihe. Ahandi hazaboneka porogaramu nivugururwa.',
   },
   settings: {
     title: 'Igenamiterere',
@@ -695,6 +699,20 @@ export const rw: Dictionary = {
     markHandled: 'Emeza ko byakozweho',
   },
   site: {
+    pages: {
+      home: {
+        title: 'E,Losung Ltd: ibikoresho by’urugo n’ubucuruzi mu Rwanda',
+        description: 'Ibikoresho by’urugo n’ubucuruzi mu Rwanda. Reba ibicuruzwa byacu n’ibihari, usabe igiciro kuri interineti.',
+      },
+      catalogue: {
+        title: 'Ibicuruzwa | E,Losung Ltd',
+        description: 'Ibicuruzwa byose bya E,Losung Ltd by’ingo n’ibigo mu Rwanda. Shakisha izina cyangwa icyiciro, wongere ibyo ukeneye ku rutonde rwo gusaba igiciro.',
+      },
+      quote: {
+        title: 'Saba igiciro | E,Losung Ltd',
+        description: 'Ohereza urutonde rw’ibicuruzwa n’ingano kuri E,Losung Ltd. Itsinda ryacu rigusubiza ibiciro n’ibihari.',
+      },
+    },
     home: 'Ahabanza',
     backToWebsite: 'Subira ku rubuga',
     navProducts: 'Ibicuruzwa',

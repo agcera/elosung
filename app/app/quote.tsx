@@ -29,7 +29,7 @@ type Body = {
 
 export default function QuotePage() {
   return (
-    <PublicShell>
+    <PublicShell page="quote">
       <QuoteBody />
     </PublicShell>
   );

@@ -59,6 +59,7 @@ pub fn app(pool: PgPool) -> App {
                 secret_access_key: "unused".into(),
                 region: "auto".into(),
             },
+            expo_webhook_secret: Some(EXPO_WEBHOOK_SECRET.into()),
         }),
         storage: storage::memory(),
         mailer,
@@ -228,6 +229,7 @@ pub fn token_from_link(text: &str) -> String {
 
 pub const ADMIN_EMAIL: &str = "admin@example.test";
 pub const ADMIN_PW: &str = "river-stone42-lamp";
+pub const EXPO_WEBHOOK_SECRET: &str = "expo-webhook-test-secret";
 
 /// Bootstraps and activates the first admin; returns an access token.
 pub async fn admin_token(a: &App) -> String {

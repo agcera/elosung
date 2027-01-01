@@ -63,6 +63,7 @@ services:
       RUST_LOG: ${RUST_LOG:-info}
       SENTRY_DSN: ${SENTRY_DSN:-}
       SENTRY_ENVIRONMENT: ${SENTRY_ENVIRONMENT:-production}
+      EXPO_WEBHOOK_SECRET: ${EXPO_WEBHOOK_SECRET:-}
       APP_BASE_URL: https://${DOMAIN}
       COOKIE_SECURE: "true"
       TRUST_PROXY: "true"

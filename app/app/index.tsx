@@ -24,7 +24,7 @@ export default function Home() {
   // The installed app opens on the dashboard for signed-in staff; the website always shows the homepage.
   if (Platform.OS !== 'web' && auth.status === 'signedIn') return <Redirect href="/dashboard" />;
   return (
-    <PublicShell>
+    <PublicShell page="home">
       <HomeBody />
     </PublicShell>
   );

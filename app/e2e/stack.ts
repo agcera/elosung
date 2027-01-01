@@ -126,6 +126,7 @@ export default async function globalSetup() {
       STORAGE_SECRET_ACCESS_KEY: setting(file, 'STORAGE_SECRET_ACCESS_KEY'),
       STORAGE_REGION: process.env.STORAGE_REGION || file.STORAGE_REGION || 'auto',
       SENTRY_DSN: '',
+      EXPO_WEBHOOK_SECRET: randomBytes(18).toString('base64url'),
       EXPO_PUBLIC_API_URL: apiOrigin,
       CI: '1',
     };
@@ -174,6 +175,7 @@ export default async function globalSetup() {
     process.env.E2E_ADMIN_PASSWORD = password;
     process.env.E2E_MAIL_LOG = mailLog;
     process.env.E2E_API_URL = apiOrigin;
+    process.env.E2E_EXPO_WEBHOOK_SECRET = env.EXPO_WEBHOOK_SECRET;
   } catch (e) {
     console.error(`e2e stack failed; logs in ${dir}`);
     process.env.E2E_KEEP_LOGS = '1';
